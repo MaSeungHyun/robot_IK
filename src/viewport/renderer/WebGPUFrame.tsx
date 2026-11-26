@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { applyRendererEnvironment } from "@/viewport/environment/applySceneEnvironment";
-import type { BufferGeometry, InstancedBufferAttribute, InterleavedBufferAttribute, Material, Object3D } from "three";
+import { BufferGeometry } from "three";
+import type { InstancedBufferAttribute, InterleavedBufferAttribute, Material, Object3D } from "three";
 import { hasActiveOutlines } from "@/viewport/selection/SelectionOutline";
 import {
   preloadWebGPUOutlines,
@@ -61,6 +62,38 @@ function syncTextureSlots(material: Material) {
   slotMask.set(material, mask);
 }
 
+/**
+ * Geometries disposed since the last frame. three's WebGPU backend frees their GPU buffers on dispose(), but a
+ * RenderObject for a mesh that keeps using the geometry (React effect cleanup that re-runs, drei Line/Edges) can
+ * keep the freed buffer, and every later submit is rejected ("Buffer used in submit while destroyed"), so the
+ * canvas stops updating. Objects still using such a geometry get their render objects dropped (three rebuilds
+ * them and re-uploads the geometry on the next draw).
+ */
+const disposedGeometries = new Set<BufferGeometry>();
+
+/** Starts recording BufferGeometry.dispose() calls; returns the function that stops it. */
+function trackGeometryDispose() {
+  const original = BufferGeometry.prototype.dispose;
+  const tracked = function (this: BufferGeometry) {
+    disposedGeometries.add(this);
+    original.call(this);
+  };
+  BufferGeometry.prototype.dispose = tracked;
+  return () => {
+    if (BufferGeometry.prototype.dispose === tracked) BufferGeometry.prototype.dispose = original;
+    disposedGeometries.clear();
+  };
+}
+
+/** Drops the WebGPU render objects of every scene object still drawing a geometry disposed since the last frame. */
+function resetDisposedGeometryUsers(scene: Object3D) {
+  if (disposedGeometries.size === 0) return;
+  scene.traverse((node) => {
+    const geometry = (node as Object3D & { geometry?: BufferGeometry }).geometry;
+    if (geometry && disposedGeometries.has(geometry)) node.dispatchEvent({ type: "dispose" } as never);
+  });
+  disposedGeometries.clear();
+}
 function sanitize(object: Object3D) {
   const material = (object as Object3D & { material?: Material | Material[] }).material;
   if (Array.isArray(material)) material.forEach(syncTextureSlots);
@@ -85,6 +118,7 @@ export default function WebGPUFrame() {
   useEffect(() => {
     void preloadWebGPUOutlines();
   }, []);
+  useEffect(() => (isWebGPURenderer(gl) ? trackGeometryDispose() : undefined), [gl]);
   // New objects / instanced batches need their own outline-scene-target pipelines; build them when idle
   // (debounced) instead of on the next selected frame. Startup is covered by ModelWarmup.
   useEffect(() => {
@@ -137,6 +171,7 @@ export default function WebGPUFrame() {
     // AgX, exposure, output colour space: SceneEnvironment is the source of truth; re-apply here so
     // the values are current in the same frame as gl.render (HMR and first frame included).
     applyRendererEnvironment(gl);
+    resetDisposedGeometryUsers(scene);
     scene.traverseVisible(sanitize);
     try {
       if (hasActiveOutlines()) renderWebGPUOutlines(gl, scene, camera);

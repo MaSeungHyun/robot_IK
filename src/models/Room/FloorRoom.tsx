@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { Group } from "three";
-import { Edges } from "@react-three/drei";
 import { FACTORY_ROOM as C } from "@/constants/factoryRoom";
 import type { EquipmentPose, FloorSize } from "@/types/layout";
 import { useSceneStore } from "@/stores/useSceneStore";
@@ -8,6 +7,8 @@ import { doorShape, wallOpenings } from "@/domain/room/roomWalls";
 import { createRoomTexture } from "@/models/Room/roomTextures";
 import { useKitMaterials } from "@/models/Room/kit/kitMaterials";
 import { buildKitFloor } from "@/models/Room/kit/floorKit";
+import { useDeferredDispose } from "@/lib/three/useDeferredDispose";
+import FloorEdges, { FLOOR_EDGE_COLOR, FLOOR_EDGE_PREVIEW_COLOR } from "./FloorEdges";
 import RoomWall from "./RoomWall";
 import RoomRoof from "./RoomRoof";
 
@@ -18,12 +19,12 @@ type Props = FloorSize & { preview?: boolean; interactive?: boolean; /** World p
 export default function FloorRoom({ width, depth, wallHeight, roof = true, glbShell = false, preview = false, interactive = true, pose }: Props) {
   const openings = useWallOpenings(pose, width, depth, wallHeight);
   const floor = useMemo(() => createRoomTexture("floor", width / C.floorTileSize, depth / C.floorTileSize), [width, depth]);
-  useEffect(() => () => floor.dispose(), [floor]);
+  useDeferredDispose(floor);
   // Enviroment BG_Floor kit (glb material, world-space glb UVs); flat procedural fallback on the performance tier.
   const kit = useKitMaterials();
   const px = pose?.x ?? 0, pz = pose?.z ?? 0, pyaw = pose?.yaw ?? 0;
   const kitFloor = useMemo(() => (kit && !preview && !glbShell ? buildKitFloor(width, depth, { x: px, z: pz, yaw: pyaw }) : null), [kit, preview, glbShell, width, depth, px, pz, pyaw]);
-  useEffect(() => () => kitFloor?.dispose(), [kitFloor]);
+  useDeferredDispose(kitFloor);
   const room = useRef<Group>(null);
   // Walls, frame and roof carry baked shading: no shadows at all (cut-away walls and the roof would
   // darken the interior). Only the floor receives the moving equipment shadows.
@@ -49,7 +50,7 @@ export default function FloorRoom({ width, depth, wallHeight, roof = true, glbSh
     <group ref={room}>
       {kitFloor && kit ? (
         <mesh geometry={kitFloor} material={kit.floor} position={[0, 0.003, 0]} userData={{ shadowFloor: true }} receiveShadow>
-          <Edges color="#87979d" />
+          <FloorEdges geometry={kitFloor} width={width} depth={depth} color={FLOOR_EDGE_COLOR} />
         </mesh>
       ) : (
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.003, 0]} raycast={preview ? noRaycast : undefined} userData={{ shadowFloor: true }} receiveShadow>
@@ -57,7 +58,7 @@ export default function FloorRoom({ width, depth, wallHeight, roof = true, glbSh
         {(
           <meshStandardMaterial key="flat" map={preview ? null : floor} color={preview ? "#02dfef" : C.floorColor} transparent={preview} opacity={preview ? 0.25 : 1} depthWrite={!preview} roughness={0.42} metalness={0.08} />
         )}
-        <Edges color={preview ? "#02dfef" : "#87979d"} />
+        <FloorEdges width={width} depth={depth} color={preview ? FLOOR_EDGE_PREVIEW_COLOR : FLOOR_EDGE_COLOR} />
       </mesh>
       )}
       {wallHeight > 0 && <>

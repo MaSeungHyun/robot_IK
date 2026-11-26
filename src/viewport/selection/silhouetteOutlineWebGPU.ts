@@ -13,6 +13,7 @@ import {
   PerspectiveCamera,
   RenderTarget,
   Scene,
+  type Texture,
   Vector3,
   Vector2,
   type Camera,
@@ -71,9 +72,9 @@ type Compiler = AnyRenderer & {
  * visible-only mask of the selection, then composite a neon core + soft outer glow.
  *
  * WebGPU caches node builds / pipelines per render context (target format, samples, depth), so the
- * scene drawn into `sceneRT` needs its own pipelines, separate from the canvas ones. `warm()` builds
- * them ahead of time (real scene into sceneRT, mask stand-ins into maskRT, composite into accumRT and
- * the canvas); otherwise the first selected frame builds every visible material synchronously (freeze).
+ * scene drawn into `sceneRT` needs its own pipelines, separate from the canvas ones. `warm()` pre-builds the
+ * outline's own pipelines (mask stand-ins into maskRT, composites into accumRTs and the canvas); the scene's
+ * sceneRT pipelines are built on the first selected frame (see the note above `maskWarmScene`).
  */
 export function createWebGPUOutline(opts: {
   DEPTH_BIAS: number;
@@ -91,12 +92,15 @@ export function createWebGPUOutline(opts: {
   sceneRT.texture.name = "SilhouetteOutline.scene";
   const maskRT = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
   maskRT.texture.name = "SilhouetteOutline.mask";
-  const accumRT = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
-  accumRT.texture.name = "SilhouetteOutline.accum";
+  /** Ping-pong pair: outline i (not the last) composites into accumRTs[i % 2], outline i+1 reads it. */
+  const accumRTs = [0, 1].map((index) => {
+    const target = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+    target.texture.name = `SilhouetteOutline.accum${index}`;
+    return target;
+  });
 
   const depthTex = texture(sceneRT.depthTexture);
   const maskTex = texture(maskRT.texture);
-  const sceneTex = texture(sceneRT.texture);
   const near = uniform(0.1);
   const far = uniform(1000);
   const isPerspective = uniform(1);
@@ -146,8 +150,16 @@ export function createWebGPUOutline(opts: {
     return acc.div(total);
   };
 
+  /**
+   * One composite material per source texture, each with its own fixed texture node. Re-pointing a single
+   * shared texture node between draws (sceneRT for the first outline, the accumulation target for the next)
+   * left the canvas composite sampling a stale texture whenever two outlines were active (selection + linked
+   * partners): the 3D view froze while selected and only the overlays drawn on top kept changing.
+   */
+  function createComposite(source: Texture, name: string) {
+  const sceneTex = texture(source);
   const compositeMaterial = new NodeMaterial();
-  compositeMaterial.name = "SilhouetteOutline.composite";
+  compositeMaterial.name = name;
   compositeMaterial.fragmentNode = Fn(() => {
     const uvNode = uv();
     const sceneColor = sceneTex.sample(uvNode);
@@ -166,8 +178,14 @@ export function createWebGPUOutline(opts: {
   compositeMaterial.toneMapped = false;
   compositeMaterial.fog = false;
   compositeMaterial.blending = NoBlending;
+  return compositeMaterial;
+  }
 
-  const quad = new QuadMesh(compositeMaterial);
+  const compositeFromScene = createComposite(sceneRT.texture, "SilhouetteOutline.composite");
+  const compositeFromAccum = accumRTs.map((target, index) => createComposite(target.texture, `SilhouetteOutline.composite.accum${index}`));
+  const compositeMaterials = [compositeFromScene, ...compositeFromAccum];
+
+  const quad = new QuadMesh(compositeFromScene);
 
   function setSize(nextWidth: number, nextHeight: number) {
     if (nextWidth === width && nextHeight === height) return;
@@ -175,7 +193,7 @@ export function createWebGPUOutline(opts: {
     height = nextHeight;
     sceneRT.setSize(width, height);
     maskRT.setSize(width, height);
-    accumRT.setSize(width, height);
+    for (const target of accumRTs) target.setSize(width, height);
   }
 
   /** Create the GPU textures of all three targets now (a clear allocates them), not on the first selected frame. */
@@ -186,7 +204,7 @@ export function createWebGPUOutline(opts: {
     const previousAlpha = renderer.getClearAlpha();
     try {
       renderer.setClearColor(0x000000, 0);
-      for (const target of [sceneRT, maskRT, accumRT]) {
+      for (const target of [sceneRT, maskRT, ...accumRTs]) {
         renderer.setRenderTarget(target);
         renderer.clear();
       }
@@ -213,20 +231,11 @@ export function createWebGPUOutline(opts: {
     }
   }
 
-  /** The real scene into sceneRT, off-screen objects included (the camera may move before the first selection). */
-  function compileScene(renderer: Compiler, scene: Object3D, camera: Camera) {
-    const culled: Object3D[] = [];
-    scene.traverse((node) => {
-      if (!node.frustumCulled) return;
-      node.frustumCulled = false;
-      culled.push(node);
-    });
-    try {
-      return compileFor(renderer, sceneRT, scene, camera);
-    } finally {
-      for (const node of culled) node.frustumCulled = true;
-    }
-  }
+  // The real scene is deliberately NOT pre-compiled into sceneRT. compileAsync against an offscreen target
+  // (and the shadow passes it pulls in) built pipelines with an undefined depth-stencil format; three caches
+  // a failed pipeline on the render object and silently skips that draw from then on, so the selected frame
+  // drew nothing new into sceneRT and the canvas showed a stale image until deselection. The first selected
+  // frame builds those pipelines synchronously instead (a one-off hitch, but correct).
 
   /** Mask stand-ins (plain / skinned / morph + the scene's vertex layouts), compiled against the mask target. */
   const maskWarmScene = new Scene();
@@ -271,11 +280,11 @@ export function createWebGPUOutline(opts: {
 
   return {
     materials(): Material[] {
-      return [maskMaterial, compositeMaterial];
+      return [maskMaterial, ...compositeMaterials];
     },
     /**
      * Build every pipeline the selected frame needs and allocate the targets. `root`: mask stand-ins for
-     * the skinned / morph variants (startup only). `scene`: the real scene (startup and idle re-warm).
+     * the skinned / morph variants (startup only). `scene`: source of the vertex layouts for mask stand-ins.
      */
     async warm(renderer: AnyRenderer, camera: Camera, root: Object3D | null, scene: Object3D | null) {
       renderer.getDrawingBufferSize(drawing);
@@ -291,20 +300,19 @@ export function createWebGPUOutline(opts: {
         if (root.parent !== maskWarmScene) maskWarmScene.add(root);
       }
       if (scene) addSignatures(scene);
-      const jobs: Promise<unknown>[] = [
-        compileFor(compiler, maskRT, maskWarmScene, camera),
-        // Composite into accumRT (several outlines at once; same context as maskRT) ...
-        compileFor(compiler, accumRT, quad, quad.camera),
-      ];
-      // ... and onto the canvas with the same tone-mapping state render() uses for the last outline.
-      const previousToneMapping = renderer.toneMapping;
-      renderer.toneMapping = NoToneMapping;
+      const jobs: Promise<unknown>[] = [compileFor(compiler, maskRT, maskWarmScene, camera)];
+      // Composites: into an accumulation target (several outlines at once; same context as maskRT) and onto
+      // the canvas with the renderer's own tone mapping, as render() does for the last outline.
+      const previousMaterial = quad.material;
       try {
-        jobs.push(compileFor(compiler, null, quad, quad.camera));
+        for (const material of compositeMaterials) {
+          quad.material = material;
+          jobs.push(compileFor(compiler, accumRTs[0], quad, quad.camera));
+          jobs.push(compileFor(compiler, null, quad, quad.camera));
+        }
       } finally {
-        renderer.toneMapping = previousToneMapping;
+        quad.material = previousMaterial;
       }
-      if (scene) jobs.push(compileScene(compiler, scene, camera));
       await Promise.all(jobs);
     },
     render(renderer: AnyRenderer, scene: Scene, camera: Camera) {
@@ -331,7 +339,7 @@ export function createWebGPUOutline(opts: {
       texelSize.value.set(1 / width, 1 / height);
       glowOpacity.value = OUTLINE_GLOW_OPACITY;
 
-      let src = sceneRT.texture;
+      let source = compositeFromScene;
       try {
       for (let i = 0; i < list.length; i++) {
         const outline = list[i];
@@ -344,14 +352,17 @@ export function createWebGPUOutline(opts: {
 
         glowColor.value.set(outline.glow.r, outline.glow.g, outline.glow.b);
         coreColor.value.set(outline.core.r, outline.core.g, outline.core.b);
-        sceneTex.value = src;
-        maskTex.value = maskRT.texture;
-
-        renderer.setRenderTarget(i === list.length - 1 ? previousTarget : accumRT);
+        const last = i === list.length - 1;
+        renderer.setRenderTarget(last ? previousTarget : accumRTs[i % 2]);
         renderer.autoClear = true;
-        quad.material = compositeMaterial;
+        // The canvas composite must use the renderer's tone mapping so it goes through the same output
+        // framebuffer as every later canvas pass. With NoToneMapping it was written straight to the canvas,
+        // and the next pass (view-cube gizmo, autoClear off) loaded the output framebuffer, which still held the
+        // last frame before selection, and copied it over the canvas: frozen 3D view + ghosted gizmo copies.
+        renderer.toneMapping = last ? previousToneMapping : NoToneMapping;
+        quad.material = source;
         quad.render(renderer as never);
-        src = accumRT.texture;
+        source = compositeFromAccum[i % 2];
       }
       } finally {
         // Always hand the renderer back as found: a throw mid-pass would otherwise leave an offscreen
