@@ -1,5 +1,4 @@
 import { Canvas } from "@react-three/fiber";
-import { Grid } from "@react-three/drei";
 import { Suspense, useCallback, useMemo, useRef } from "react";
 import { Selection } from "@react-three/postprocessing";
 import type { AmbientLight } from "three";
@@ -13,16 +12,12 @@ import ModelWarmup from "@/viewport/ModelWarmup";
 import ProgramPin from "@/viewport/ProgramPin";
 import ModelLoader from "@/viewport/models/ModelLoader";
 import ThumbnailBaker from "@/viewport/thumbnails/ThumbnailBaker";
-import CameraTracker from "@/viewport/camera/CameraTracker";
-import CameraRig from "@/viewport/camera/CameraRig";
-import ShadowLight from "@/viewport/shadows/ShadowLight";
-import SceneEnvironment from "@/viewport/lighting/SceneEnvironment";
-import WorldAxes from "@/viewport/WorldAxes";
-import ShuttleZones from "@/viewport/editor/ShuttleZones";
-import AgvPaths from "@/viewport/editor/AgvPaths";
+import ViewportCamera from "@/viewport/camera/ViewportCamera";
+import EditorOverlays from "@/viewport/editor/EditorOverlays";
 import PostProcessing from "./PostProcessing";
 import WebGPUFrame from "@/viewport/renderer/WebGPUFrame";
 import { createRenderer, isWebGPURenderer } from "@/viewport/renderer/createRenderer";
+import { applyRendererEnvironment } from "@/viewport/environment/applySceneEnvironment";
 import { configureKTX2 } from "@/lib/three/gltfLoader";
 import { RENDER_QUALITY } from "@/constants/viewport";
 import {
@@ -32,8 +27,7 @@ import {
 import PerfReadout, { PerfCollector } from "./PerfOverlay";
 import Minimap from "@/viewport/minimap/Minimap";
 import MinimapProbe from "@/viewport/minimap/MinimapProbe";
-import WalkControls from "@/viewport/walk/WalkControls";
-import FactoryLighting from "@/viewport/lighting/FactoryLighting";
+import { Environment } from "@/viewport/environment";
 
 const CAMERA = { position: [5, 4.5, 6] as [number, number, number], fov: 45 };
 
@@ -44,10 +38,6 @@ export default function Viewport() {
   const antialias = useViewportSettingsStore((s) => s.antialias);
   const webgpu = useViewportSettingsStore((s) => s.activeRenderer === "webgpu");
   const ambientLight = useRef<AmbientLight>(null);
-  // Template lighting preset (factory.glb lights + HDR) replaces the default ambient + key light.
-  const lighting = useSceneStore((state) => state.lighting);
-  // Editor grid: edit mode only, hidden while the simulation plays.
-  const showGrid = useSceneStore((state) => state.editing);
   const bloomLights = useMemo(() => [ambientLight], []);
   const { transferMode, run, running, setStats, setProgress } =
     useSimulationStore(
@@ -77,6 +67,8 @@ export default function Viewport() {
           shadows="percentage"
           dpr={[1, RENDER_QUALITY[renderQuality].maxDpr]}
           onCreated={({ gl }) => {
+            // Apply output colour space / exposure before the first compile and warmup.
+            applyRendererEnvironment(gl);
             // KTX2 textures (optimized GLBs): pick transcode targets for this renderer.
             configureKTX2(gl);
             // Synchronous shader error checks block on every compile; keep them for development.
@@ -92,38 +84,12 @@ export default function Viewport() {
               useSceneStore.getState().select(null);
           }}
         >
-          {showGrid && (webgpu ? (
-            // drei Grid is a GLSL ShaderMaterial (WebGL only): a finite line grid, same cell/section colours.
-            <gridHelper args={[200, 800, "#555555", "#666666"]} position={[0, -0.01, 0]} />
-          ) : (
-          <Grid
-            infiniteGrid
-            followCamera
-            cellSize={0.25}
-            sectionSize={1}
-            // cellColor="#23313e"
-            // sectionColor="#344656"
-            cellColor="#666666"
-            sectionColor="#555555"
-            fadeDistance={1000}
-            position={[0, -0.01, 0]}
-          />
-          ))}
-          {showGrid && <WorldAxes />}
-          <ShuttleZones />
-          <AgvPaths />
-
-          <CameraRig />
-          <CameraTracker />
-          <WalkControls />
+          <Environment ambientRef={ambientLight} />
+          <EditorOverlays />
+          <ViewportCamera />
           {import.meta.env.DEV && <PerfCollector />}
           <MinimapProbe />
           <Selection>
-            {/* <color attach="background" args={["#101820"]} /> */}
-            <ambientLight ref={ambientLight} intensity={2} visible={!lighting} />
-            <SceneEnvironment preset={lighting === "factory" ? "factory" : "default"} />
-            {lighting === "factory" ? <FactoryLighting /> : <ShadowLight />}
-
             <ModelLoader />
             <ModelWarmup />
             <ProgramPin />

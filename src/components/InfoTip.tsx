@@ -69,7 +69,10 @@ export default function InfoTip({ text, label = "설명", title }: { text: React
         aria-describedby={id}
         className="inline-flex size-4 items-center justify-center rounded-full text-text-secondary/70 outline-none transition-colors hover:text-text-primary focus-visible:text-text-primary focus-visible:ring-1 focus-visible:ring-white/40"
         onClick={(event) => event.preventDefault()}
-        onFocus={show}
+        onFocus={(event) => {
+          // 패널이 열리며 프로그램적으로 포커스가 오면 무시하고, Tab 등 명시적 포커스에서만 연다.
+          if (event.currentTarget.matches(":focus-visible")) show();
+        }}
         onBlur={hide}
         onKeyDown={(event) => { if (event.key === "Escape") hide(); }}
       >

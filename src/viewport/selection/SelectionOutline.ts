@@ -1,141 +1,99 @@
 import {
-  AlwaysStencilFunc,
-  BackSide,
-  DoubleSide,
-  EdgesGeometry,
-  Group,
-  LineBasicMaterial,
-  LineSegments,
-  Matrix4,
-  Mesh,
-  MeshBasicMaterial,
-  NotEqualStencilFunc,
-  ReplaceStencilOp,
-  ShaderMaterial,
   Color,
-  type ColorRepresentation,
+  Group,
   InstancedMesh,
-  Vector2,
+  Mesh,
+  Scene,
+  SkinnedMesh,
+  type ColorRepresentation,
+  type Object3D,
+  type Vector2,
 } from "three";
 import type { SceneInstances } from "@/viewport/instancing/SceneInstances";
+import { outlineWarmupMaterials } from "@/viewport/selection/SilhouetteOutlinePass";
+
+/** 선택 아웃라인 기본 색 (밝은 시안 블루, 글로우·틴트). */
+export const OUTLINE_COLOR = 0x4db8ff;
+
+/** 보이는 실루엣 코어 색 (거의 흰색). 커스텀 색은 OUTLINE_CORE_MIX로 밝힌다. */
+export const OUTLINE_CORE_COLOR = 0xeff8ff;
+
+/** 커스텀 아웃라인 색을 코어로 밝힐 때 흰색으로 섞는 비율. */
+export const OUTLINE_CORE_MIX = 0.72;
+
+/** 코어 선 두께 (CSS 픽셀). */
+export const OUTLINE_CORE_WIDTH_PX = 3;
+
+/** 글로우 후광 두께 (CSS 픽셀). 마스크를 팽창해 실루엣 바깥으로 번짐을 만든다. */
+export const OUTLINE_GLOW_WIDTH_PX = 10;
+
+/** 보이는 실루엣 글로우 불투명도. */
+export const OUTLINE_GLOW_OPACITY = 0.9;
+
+const outlines = new Set<SelectionOutline>();
+
+/** Registered outlines, lowest `order` first (linked equipment under the selection). */
+export function registeredOutlines() {
+  return [...outlines].sort((a, b) => a.order - b.order);
+}
+
+/** True when at least one outline has a non-empty selection mask. */
+export function hasActiveOutlines() {
+  for (const outline of outlines) if (outline.active) return true;
+  return false;
+}
 
 /**
- * Selection outline width for the inverted-hull shells (was 5). The hull is pushed out by
- * OUTLINE_WIDTH_PX / 2 drawing-buffer pixels per side (×DPR of CSS px). Flat meshes use 1px edge lines.
- */
-export const OUTLINE_WIDTH_PX = 8;
-
-/** Stencil value marking the selected silhouette. */
-const SILHOUETTE = 1;
-/** Drawn after the scene: silhouette mask first, then the hull outside it. */
-const MASK_ORDER = 9998,
-  HULL_ORDER = 9999;
-
-/**
- * Reuses selected source geometry; the normal scene remains instanced.
- * Stencil outline: the selection is written to the stencil buffer (no colour/depth), then the
- * expanded back-face hull is drawn without depth test only where the stencil is not set, so the
- * outline ring stays visible through objects that overlap or occlude the selection.
- * Requires a stencil buffer on the canvas and the post-processing composer.
- * Several instances (e.g. selection + linked equipment) share the stencil value, so one outline never
- * paints over another outlined silhouette (all masks render before all hulls).
+ * Screen-space silhouette of the visible part of the selected object (union of all its meshes).
+ * A mask pass draws only the selected meshes, depth-tested against the scene so occluded
+ * surfaces are excluded; edge-detect / dilate of that mask produces a bright core line and a
+ * soft glow outside the outer silhouette. Interior mesh edges are not drawn.
+ * Several instances (selection + linked equipment) can be active at once, each with its own colour.
  */
 export class SelectionOutline {
+  /** Kept for API compatibility; the silhouette is composited in a post pass, not as 3D lines. */
   readonly root = new Group();
-  /** Mask, edge-line and hull materials, for the startup program warm-up. */
-  warmupMaterials() { return [this.mask, this.lines, this.material]; }
+  /** Lower draws first. Selection uses 1 so it sits above the linked (orange) outline. */
+  order = 0;
+  readonly glow = new Color();
+  readonly core = new Color();
+  readonly maskScene = new Scene();
+
   private selected: string | null = null;
   /** Non-instanced meshes of the selection (scanner, door, AMR lamps, skinned parts), re-collected periodically. */
   private direct: Mesh[] = [];
   private directAge = 0;
-  private inverse = new Matrix4();
-  private shells = new Map<Mesh, Mesh | LineSegments>();
-  private masks = new Map<Mesh, Mesh>();
-  private mask = new MeshBasicMaterial({
-    side: DoubleSide,
-    colorWrite: false,
-    depthWrite: false,
-    depthTest: false,
-    stencilWrite: true,
-    stencilRef: SILHOUETTE,
-    stencilFunc: AlwaysStencilFunc,
-    stencilZPass: ReplaceStencilOp,
-  });
-  private lines = new LineBasicMaterial({
-    depthWrite: false,
-    toneMapped: false,
-  });
-  private material = new ShaderMaterial({
-    // WebGPU: renders through the TSL port in viewport/renderer/nodeFallbacks.ts.
-    userData: { webgpuNode: "outlineHull" },
-    side: BackSide,
-    depthWrite: false,
-    depthTest: false,
-    stencilWrite: true,
-    stencilRef: SILHOUETTE,
-    stencilFunc: NotEqualStencilFunc,
-    toneMapped: false,
-    uniforms: {
-      resolution: { value: new Vector2(1, 1) },
-      width: { value: OUTLINE_WIDTH_PX },
-      color: { value: new Color() },
-    },
-    vertexShader: `
-      uniform vec2 resolution;
-      uniform float width;
-      void main(){
-        vec4 viewPosition=modelViewMatrix*vec4(position,1.0);
-        vec3 viewNormal=normalize(normalMatrix*normal);
-        vec4 projectedNormal=projectionMatrix*vec4(viewNormal,0.0);
-        vec4 clip=projectionMatrix*viewPosition;
-        vec2 direction=projectedNormal.xy;
-        float lengthSquared=dot(direction,direction);
-        if(lengthSquared>0.000001)clip.xy+=direction*inversesqrt(lengthSquared)*width/resolution*clip.w;
-        gl_Position=clip;
-      }`,
-    fragmentShader: `uniform vec3 color;void main(){gl_FragColor=vec4(color,1.0);}`,
-  });
-  /** `color`: outline colour (default: selection sky). Kept in sRGB like the former hardcoded value. */
-  constructor(color: ColorRepresentation = 0x02dfef) {
-    this.lines.color.set(color);
-    (this.material.uniforms.color.value as Color).set(color).convertLinearToSRGB();
+  private proxies = new Map<Mesh, Mesh>();
+  private sceneRoot: Object3D | null = null;
+
+  /** `color`: outline colour (default: neon cyan-blue). Linked equipment passes its own colour. */
+  constructor(color: ColorRepresentation = OUTLINE_COLOR) {
+    this.glow.set(color);
+    if (this.glow.getHex() === OUTLINE_COLOR) this.core.set(OUTLINE_CORE_COLOR);
+    else this.core.copy(this.glow).lerp(new Color(0xffffff), OUTLINE_CORE_MIX);
+    this.maskScene.matrixWorldAutoUpdate = false;
   }
-  private add = (source: Mesh) => {
-    let shell = this.shells.get(source);
-    if (!shell) {
-      if (!source.geometry.boundingBox) source.geometry.computeBoundingBox();
-      const bounds = source.geometry.boundingBox!;
-      const flat =
-        Math.min(
-          bounds.max.x - bounds.min.x,
-          bounds.max.y - bounds.min.y,
-          bounds.max.z - bounds.min.z,
-        ) < 1e-7;
-      shell = flat
-        ? new LineSegments(new EdgesGeometry(source.geometry), this.lines)
-        : new Mesh(source.geometry, this.material);
-      shell.matrixAutoUpdate = false;
-      shell.frustumCulled = false;
-      shell.raycast = () => {};
-      shell.renderOrder = HULL_ORDER;
-      this.shells.set(source, shell);
-      this.root.add(shell);
-      if (!flat) {
-        const mask = new Mesh(source.geometry, this.mask);
-        mask.matrixAutoUpdate = false;
-        mask.frustumCulled = false;
-        mask.raycast = () => {};
-        mask.renderOrder = MASK_ORDER;
-        this.masks.set(source, mask);
-        this.root.add(mask);
-      }
-    }
-    shell.visible = true;
-    shell.matrix.multiplyMatrices(this.inverse, source.matrixWorld);
-    this.masks.get(source)?.matrix.copy(shell.matrix);
-  };
+
+  /**
+   * 합성 패스가 이 아웃라인을 보도록 등록한다. 생성자가 아니라 마운트 effect 에서 호출한다:
+   * StrictMode / Fast Refresh 는 effect 를 해제 후 같은 인스턴스로 다시 실행하므로, 생성자 등록만 두면
+   * dispose() 이후 레지스트리에서 영구히 빠져 아웃라인이 아예 그려지지 않는다.
+   */
+  attach() {
+    outlines.add(this);
+  }
+
+  get active() {
+    return this.selected !== null && this.proxies.size > 0;
+  }
+
+  /** Mask / composite materials, for the startup program warm-up. */
+  warmupMaterials() {
+    return outlineWarmupMaterials();
+  }
+
   /** `ids`: every selected scene object / box (multi-select outlines all of them). */
-  sync(instances: SceneInstances, ids: readonly string[], resolution: Vector2) {
+  sync(instances: SceneInstances, ids: readonly string[], _resolution: Vector2) {
     const key = ids.length ? ids.join("|") : null;
     if (key !== this.selected) {
       this.clear();
@@ -143,23 +101,39 @@ export class SelectionOutline {
       this.directAge = Infinity;
     }
     if (!key) return;
-    this.material.uniforms.resolution.value.copy(resolution);
-    this.root.updateWorldMatrix(true, false);
-    this.inverse.copy(this.root.matrixWorld).invert();
-    for (const shell of this.shells.values()) shell.visible = false;
+
+    let top: Object3D = instances.root;
+    while (top.parent) top = top.parent;
+    this.sceneRoot = top;
+
+    for (const proxy of this.proxies.values()) proxy.visible = false;
     for (const id of ids) instances.forEachSelected(id, this.add);
     // Equipment that is not instanced at all (scanner, door) or partly (AMR lamps, skinned meshes).
     if (++this.directAge > 30) this.collectDirect(ids);
     for (const mesh of this.direct) if (mesh.visible && mesh.parent) this.add(mesh);
-    for (const [source, shell] of this.shells)
-      if (!shell.visible) {
-        if (shell instanceof LineSegments) shell.geometry.dispose();
-        shell.removeFromParent();
-        this.shells.delete(source);
-        this.masks.get(source)?.removeFromParent();
-        this.masks.delete(source);
+    for (const [source, proxy] of this.proxies)
+      if (!proxy.visible) {
+        proxy.removeFromParent();
+        proxy.geometry.dispose();
+        this.proxies.delete(source);
       }
   }
+
+  /** Copy world matrices (and morph weights) just before the mask pass. */
+  prepareMask() {
+    for (const [source, proxy] of this.proxies) {
+      if (!proxy.visible) continue;
+      proxy.matrixWorld.copy(source.matrixWorld);
+      const from = source.morphTargetInfluences;
+      const to = proxy.morphTargetInfluences;
+      if (from && to) for (let i = 0; i < from.length && i < to.length; i++) to[i] = from[i];
+    }
+  }
+
+  applyMaskMaterial(material: Mesh["material"]) {
+    for (const proxy of this.proxies.values()) proxy.material = material;
+  }
+
   /**
    * Real (non-instanced) meshes under each selected `userData.sceneId` group. Instanced sources are
    * hidden (visible=false) and skipped; helper overlays tagged `userData.noOutline` and transparent
@@ -168,37 +142,81 @@ export class SelectionOutline {
   private collectDirect(ids: readonly string[]) {
     this.directAge = 0;
     this.direct = [];
-    let top = this.root as import("three").Object3D;
-    while (top.parent) top = top.parent;
+    if (!this.sceneRoot) return;
     const wanted = new Set(ids);
-    const collect = (node: import("three").Object3D, id: string) => {
+    const collect = (node: Object3D, id: string) => {
       if (!node.visible || node.userData.noOutline) return;
       if (node.userData.sceneId && node.userData.sceneId !== id) return;
       if (node instanceof Mesh && !(node instanceof InstancedMesh)) {
-        const materials = Array.isArray(node.material) ? node.material : [node.material];
-        if (!materials.some((m) => m.transparent && m.opacity < 1)) this.direct.push(node);
+        if (isOutlineSource(node)) this.direct.push(node);
       }
       for (const child of node.children) collect(child, id);
     };
-    const find = (node: import("three").Object3D) => {
-      if (node === this.root) return;
+    const find = (node: Object3D) => {
+      if (node === this.root || node === this.maskScene) return;
       const id = node.userData.sceneId as string | undefined;
-      if (id && wanted.has(id) && !node.userData.cargo) { collect(node, id); return; }
+      if (id && wanted.has(id) && !node.userData.cargo) {
+        collect(node, id);
+        return;
+      }
       for (const child of node.children) find(child);
     };
-    find(top);
+    find(this.sceneRoot);
   }
+
+  private add = (source: Mesh) => {
+    if (!isOutlineSource(source)) return;
+    let proxy = this.proxies.get(source);
+    if (!proxy) {
+      proxy = createProxy(source);
+      this.proxies.set(source, proxy);
+      this.maskScene.add(proxy);
+    }
+    proxy.visible = true;
+  };
+
   private clear() {
-    for (const shell of this.shells.values())
-      if (shell instanceof LineSegments) shell.geometry.dispose();
-    this.root.clear();
-    this.shells.clear();
-    this.masks.clear();
+    for (const proxy of this.proxies.values()) {
+      proxy.removeFromParent();
+      proxy.geometry.dispose();
+    }
+    this.maskScene.clear();
+    this.proxies.clear();
   }
+
+  /** 등록 해제 + 프록시 정리. 이후 attach() 로 다시 등록할 수 있다. */
   dispose() {
+    outlines.delete(this);
     this.clear();
-    this.material.dispose();
-    this.mask.dispose();
-    this.lines.dispose();
+    this.selected = null;
   }
+}
+
+function isOutlineSource(node: Mesh) {
+  if (node.userData.noOutline) return false;
+  const materials = Array.isArray(node.material) ? node.material : [node.material];
+  // Any transparent material is a helper/decal (range discs, beams, blob shadows such as rail_shadow,
+  // which is transparent at opacity 1): drawing it would outline a rectangle on the floor.
+  return !materials.some((m) => m && m.transparent);
+}
+
+function createProxy(source: Mesh) {
+  const skinned = (source as SkinnedMesh).isSkinnedMesh === true;
+  // Own geometry copy: WebGPU frees a geometry's GPU buffers when its last render object goes away, so a
+  // proxy sharing the source's geometry could destroy buffers the scene (or an instanced batch) still draws.
+  const geometry = source.geometry.clone();
+  const proxy = skinned ? new SkinnedMesh(geometry) : new Mesh(geometry);
+  if (skinned) {
+    const src = source as SkinnedMesh;
+    if (src.skeleton) (proxy as SkinnedMesh).bind(src.skeleton, src.bindMatrix);
+    (proxy as SkinnedMesh).bindMode = src.bindMode;
+  }
+  if (source.morphTargetInfluences) proxy.morphTargetInfluences = source.morphTargetInfluences.slice();
+  proxy.matrixAutoUpdate = false;
+  proxy.matrixWorldAutoUpdate = false;
+  proxy.frustumCulled = false;
+  proxy.castShadow = false;
+  proxy.receiveShadow = false;
+  proxy.raycast = () => {};
+  return proxy;
 }

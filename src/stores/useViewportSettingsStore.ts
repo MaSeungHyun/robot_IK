@@ -1,13 +1,13 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { RENDER_QUALITY, type RenderQuality } from "@/constants/viewport";
-import { createCookieStorage } from "@/lib/storage/cookieStorage";
+import { createSettingsStorage } from "@/lib/storage/settingsStorage";
 
 export type ShadowQuality = "off" | "low" | "high";
 
 const SHADOW_QUALITIES: readonly ShadowQuality[] = ["off", "low", "high"];
 
-/** User preferences only (no scene/layout data); persisted in a cookie. */
+/** User preferences only (no scene/layout data); persisted in localStorage (SETTINGS_STORAGE_KEY). */
 interface ViewportSettings {
   renderQuality: RenderQuality;
   bloomEnabled: boolean;
@@ -26,6 +26,10 @@ interface ViewportSettings {
   webgpu: boolean;
   /** Edge smoothing. WebGL: composer MSAA. WebGPU: canvas MSAA (applied when the renderer is created). */
   antialias: boolean;
+  /** 새 프로젝트의 "자동 연결" 기본값. 템플릿에 값이 있으면 템플릿이 우선한다. */
+  autoConnect: boolean;
+  /** Blender Scene Light처럼 앰비언트 라이트로 씬 전체를 균일하게 밝힌다. */
+  sceneLight: boolean;
 }
 
 export type ActiveRenderer = "webgl" | "webgpu";
@@ -55,6 +59,10 @@ interface ViewportSettingsState extends ViewportSettings {
   setCeiling: (enabled: boolean) => void;
   setLoadAnimation: (enabled: boolean) => void;
   setAntialias: (enabled: boolean) => void;
+  setAutoConnectDefault: (enabled: boolean) => void;
+  setSceneLight: (enabled: boolean) => void;
+  /** 저장된 뷰포트 설정을 기본값으로 되돌린다. persist 가 곧바로 반영한다. */
+  resetSettings: () => void;
 }
 
 const DEFAULT_SETTINGS: ViewportSettings = {
@@ -68,9 +76,12 @@ const DEFAULT_SETTINGS: ViewportSettings = {
   loadAnimation: true,
   webgpu: false,
   antialias: true,
+  autoConnect: true,
+  sceneLight: false,
 };
 
-export const SETTINGS_COOKIE = "sf_settings";
+/** 설정 저장 키 (localStorage, 버전 포함). 스키마가 바뀌면 v 를 올리고 migrate 에서 옮긴다 */
+export const SETTINGS_STORAGE_KEY = "factory-simulator:settings:v1";
 const SETTINGS_VERSION = 1;
 
 /** Per-field validation: anything missing or invalid falls back to its default. */
@@ -95,6 +106,8 @@ function sanitize(raw: unknown): ViewportSettings {
     loadAnimation: typeof value.loadAnimation === "boolean" ? value.loadAnimation : DEFAULT_SETTINGS.loadAnimation,
     webgpu: typeof value.webgpu === "boolean" ? value.webgpu : DEFAULT_SETTINGS.webgpu,
     antialias: typeof value.antialias === "boolean" ? value.antialias : DEFAULT_SETTINGS.antialias,
+    autoConnect: typeof value.autoConnect === "boolean" ? value.autoConnect : DEFAULT_SETTINGS.autoConnect,
+    sceneLight: typeof value.sceneLight === "boolean" ? value.sceneLight : DEFAULT_SETTINGS.sceneLight,
   };
 }
 
@@ -120,13 +133,22 @@ export const useViewportSettingsStore = create<ViewportSettingsState>()(
       setCeiling: (ceiling) => set({ ceiling }),
       setLoadAnimation: (loadAnimation) => set({ loadAnimation }),
       setAntialias: (antialias) => set({ antialias }),
+      setAutoConnectDefault: (autoConnect) => set({ autoConnect }),
+      setSceneLight: (sceneLight) => set({ sceneLight }),
+      resetSettings: () =>
+        set({
+          ...DEFAULT_SETTINGS,
+          // 런타임 렌더러 상태는 유지하고, WebGPU 실패 잠금만 풀어 기본 선택(WebGL)이 다시 적용되게 한다.
+          webgpuFailed: false,
+          rendererNotice: null,
+        }),
     }),
     {
-      name: SETTINGS_COOKIE,
+      name: SETTINGS_STORAGE_KEY,
       version: SETTINGS_VERSION,
-      // A corrupt cookie throws inside persist's hydrate, which is caught, so defaults stay.
-      storage: createJSONStorage(() => createCookieStorage()),
-      partialize: ({ renderQuality, bloomEnabled, shadowQuality, perfOverlay, perfExpanded, minimap, ceiling, loadAnimation, webgpu, antialias }) => ({
+      // 값이 깨져 있으면 persist 의 hydrate 에서 잡혀 기본값이 유지된다. 옛 sf_settings 쿠키는 첫 읽기에서 옮겨 온다.
+      storage: createJSONStorage(() => createSettingsStorage()),
+      partialize: ({ renderQuality, bloomEnabled, shadowQuality, perfOverlay, perfExpanded, minimap, ceiling, loadAnimation, webgpu, antialias, autoConnect, sceneLight }) => ({
         renderQuality,
         bloomEnabled,
         shadowQuality,
@@ -137,6 +159,8 @@ export const useViewportSettingsStore = create<ViewportSettingsState>()(
         loadAnimation,
         webgpu,
         antialias,
+        autoConnect,
+        sceneLight,
       }),
       // Future schema changes: transform `persisted` by `version` here; sanitize() covers the rest.
       migrate: (persisted) => sanitize(persisted),

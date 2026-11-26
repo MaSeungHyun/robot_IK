@@ -1,4 +1,4 @@
-# Smart Factory
+# Factory Simulator
 
 React와 Three.js 기반의 3D 공장 시뮬레이터입니다. 로봇·컨베이어·팔레트·AMR·스캐너를 자유롭게 배치하고, 박스 이송·적재·출고 과정을 실행합니다.
 
@@ -80,17 +80,20 @@ src/
 │   ├── instancing/          # GPU 인스턴싱·등록 모델 동기화
 │   ├── selection/           # 클릭 해석·선택 외곽선
 │   ├── tracking/            # 타깃 마크·바닥 링·추적 범위 계산
-│   ├── shadows/             # 그림자 조명
+│   ├── environment/         # 조명·격자·그림자·장면 조명 등 환경 조립
 │   └── scene/               # 실행 중인 장면 오브젝트 조회
-├── objects/                 # 설비별 3D 모델·시각 표현
-│   ├── robot/               # 로봇 모델·미리보기·작업 반경
-│   ├── amr/                 # AMR 모델·경로 표시
-│   ├── conveyor/            # 벨트 모델·형상 생성
-│   ├── pallet/              # 팔레트 모델
-│   ├── scanner/             # 스캐너 모델·검사 시각화
-│   ├── room/                # 바닥·벽·기둥·지붕·재질
-│   ├── dock/                # 출고 구역 모델
-│   └── box/                 # 박스 모델
+├── models/                  # 설비별 3D 모델·시각 표현
+│   ├── AMR/                 # AMR 모델·경로 표시
+│   ├── Conveyor/            # 벨트 모델·형상 생성
+│   ├── Dock/                # 출고 구역 모델
+│   ├── Door/                # 도어 모델
+│   ├── Forklift/            # 지게차 모델
+│   ├── Pallet/              # 팔레트 모델
+│   ├── Rack/                # 랙·이동 랙
+│   ├── Rail/                # 레일 이송
+│   ├── Robot/               # 로봇 모델·미리보기·작업 반경
+│   ├── Room/                # 바닥·벽·기둥·지붕·재질
+│   └── Scanner/             # 스캐너 모델·검사 시각화
 ├── domain/                  # 설비 동작 규칙과 계산
 │   ├── robot/               # 제어 인터페이스·흡착 제어·IK·범위 계산
 │   ├── amr/                 # 배차·교통 제어·경로 탐색
@@ -137,10 +140,10 @@ src/
 - **로봇**: [RobotController](src/domain/robot/RobotController.ts)가 공통 계약이며, [SuctionRobotController](src/domain/robot/SuctionRobotController.ts)가 흡착 집기 동작을 구현합니다. IK·관절·이동 계획 설정은 [simulation.ts](src/constants/simulation.ts)를 확인합니다.
 - **팔레트**: [PalletController](src/domain/pallet/PalletController.ts)가 슬롯 예약·적재·출고 잠금·빈 팔레트 교체를 담당하고, `domain/pallet/packing`에서 적재 위치를 계산합니다.
 - **AMR**: [PalletDispatchController](src/domain/amr/PalletDispatchController.ts)가 운반 상태를, [AMRTrafficController](src/domain/amr/AMRTrafficController.ts)가 차량 간 양보와 통행을 처리합니다. 경로 탐색은 `domain/amr/navigation`에 있습니다.
-- **컨베이어**: 모델은 `objects/conveyor`, 연결·경로 계산은 `domain/conveyor`가 담당합니다. 연결된 구간은 속도를 공유하고, 확장 버튼과 배치 미리보기는 [ConveyorExtensionControls](src/viewport/editor/ConveyorExtensionControls.tsx)에 있습니다.
+- **컨베이어**: 모델은 `models/Conveyor`, 연결·경로 계산은 `domain/conveyor`가 담당합니다. 연결된 구간은 속도를 공유하고, 확장 버튼과 배치 미리보기는 [ConveyorExtensionControls](src/viewport/editor/ConveyorExtensionControls.tsx)에 있습니다.
 - **스캐너**: 모델의 `ScanPoint`를 통과하는 박스를 검사합니다. [ScannerInspection](src/domain/scanner/ScannerInspection.ts)이 판정·중복 방지·집계를 담당합니다. 표시와 집계 용도이며 불량 박스를 자동 배출하지 않습니다.
 - **Dock**: AMR이 적재 팔레트를 운반하는 출고 목적지의 바닥 표시입니다. 충전소 모델이 아닙니다.
-- **바닥/벽**: [FloorRoom](src/objects/room/FloorRoom.tsx)이 벽 패널·기둥·천장 트러스를 조합합니다. 구조 설정은 [factoryRoom.ts](src/constants/factoryRoom.ts)에 있습니다. 별도로 그린 공간 간 벽 병합과 구조물 충돌 계산은 지원하지 않습니다.
+- **바닥/벽**: [FloorRoom](src/models/Room/FloorRoom.tsx)이 벽 패널·기둥·천장 트러스를 조합합니다. 구조 설정은 [factoryRoom.ts](src/constants/factoryRoom.ts)에 있습니다. 별도로 그린 공간 간 벽 병합과 구조물 충돌 계산은 지원하지 않습니다.
 
 ## 상태와 설비 데이터
 

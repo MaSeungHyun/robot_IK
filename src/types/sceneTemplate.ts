@@ -34,7 +34,7 @@ export type TemplateCameraPose = { position: [number, number, number]; target: [
  */
 export type TemplateCamera = { view?: TemplateCameraPose; bookmarks?: readonly (TemplateCameraPose | null)[] };
 
-/** Template lighting preset; "factory" = factory.glb lights + HDR + AgX (see viewport/lighting/FactoryLighting.tsx). */
+/** Template lighting preset; "factory" = factory.glb lights + HDR + AgX (see viewport/environment/FactoryLighting.tsx). */
 export type TemplateLighting = "factory";
 
 export type SceneTemplate = {

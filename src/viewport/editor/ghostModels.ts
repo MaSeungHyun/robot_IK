@@ -1,10 +1,10 @@
 import { Box3, Vector3 } from "three";
 import type { Group } from "three";
-import { createScannerModel } from "@/objects/scanner/scannerModel";
+import { createScannerModel } from "@/models/Scanner/scannerModel";
 import { createUnitPallet } from "@/lib/three/modelNormalization";
 import { translucentClone } from "@/lib/three/translucentClone";
 import { poseRobotHome } from "@/domain/robot/ik/joints";
-import { conveyorTemplate } from "@/objects/conveyor/conveyorTemplate";
+import { conveyorTemplate } from "@/models/Conveyor/conveyorTemplate";
 import type { ConveyorTurn } from "@/types/layout";
 
 export type GhostModelKind = "robot" | "pallet" | "amr" | "scanner" | "rack" | "forklift" | "rail" | "transfer";

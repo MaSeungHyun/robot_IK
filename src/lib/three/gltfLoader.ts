@@ -4,6 +4,7 @@ import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { LoaderUtils } from "three";
 import { fetchGlb } from "@/lib/three/glbCache";
+import { sanitizeObjectForWebGPU } from "@/lib/three/sanitizeGeometry";
 
 /**
  * Every app GLB load goes through here so KTX2 (KHR_texture_basisu) textures decode.
@@ -33,6 +34,15 @@ export function configureKTX2(gl: Parameters<KTX2Loader["detectSupport"]>[0]) {
   supportDetected = true;
 }
 
+/**
+ * WebGPU 는 3성분 8/16비트 · 1성분 8/16비트 · normalized Float32 같은 정점 속성을 못 읽는다.
+ * 로드 직후 한 번, 그런 속성만 Float32 로 바꾼다 (WebGL 에서도 같은 값이라 무해, 지오메트리당 한 번만 검사).
+ */
+function sanitizeGltf(gltf: { scene?: Object3D; scenes?: Object3D[] }, url: string) {
+  const label = url.split("/").pop()?.split("?")[0] ?? url;
+  for (const scene of new Set([gltf.scene, ...(gltf.scenes ?? [])])) if (scene) sanitizeObjectForWebGPU(scene, label);
+}
+
 type ExtendLoader = NonNullable<Parameters<typeof useDreiGLTF>[3]>;
 /** drei's GLTFLoader (three-stdlib) supports KHR_texture_basisu through setKTX2Loader. */
 export const extendGLTFLoader: ExtendLoader = (loader) => {
@@ -45,7 +55,7 @@ export const extendGLTFLoader: ExtendLoader = (loader) => {
     const resolved = manager.resolveURL(url);
     manager.itemStart(resolved);
     const fail = (error: unknown) => { onError?.(error as ErrorEvent); manager.itemError(resolved); manager.itemEnd(resolved); };
-    fetchGlb(resolved).then((buffer) => loader.parse(buffer, loader.path || LoaderUtils.extractUrlBase(resolved), (gltf) => { onLoad(gltf); manager.itemEnd(resolved); }, fail), fail);
+    fetchGlb(resolved).then((buffer) => loader.parse(buffer, loader.path || LoaderUtils.extractUrlBase(resolved), (gltf) => { sanitizeGltf(gltf, resolved); onLoad(gltf); manager.itemEnd(resolved); }, fail), fail);
   };
 };
 

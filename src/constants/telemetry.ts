@@ -38,3 +38,10 @@ export const AMR_LOADED_STATES = ["loading", "dispatch", "unloading", "storing"]
 export const CHARGE_RATE_TAU_S = 5;
 /** Minimum simulated seconds before per-hour throughput is shown. */
 export const THROUGHPUT_MIN_ELAPSED_S = 10;
+
+/** Tracking label gauges: full-scale AMR speed (m/s) and battery thresholds (%) for the colour steps. */
+export const TRACKING_GAUGE = {
+  speedMax: 2,
+  batteryLow: 20,
+  batteryWarn: 50,
+} as const;

@@ -183,7 +183,7 @@ type TransportTask = {
 3. **시뮬레이터 소비 (폴백 포함)** — `src/domain/links/linkIndex.ts`(신규), `src/domain/simulation/FactorySimulator.ts`(palletOrder, 박스 후보, far-first 기준 로봇, `ship()` 목적지/robot/belt, AMR 후보).
 4. **운반 작업 큐** — `src/domain/amr/TransportQueue.ts`(신규), `FactorySimulator.advanceDispatch` 교체, `CargoRegistry`(task 이벤트), HUD 라인 패널 지표.
 5. **에디터 UX** — `src/stores/useModeStore.ts`(link 모드), `src/viewport/editor/LinkTool.tsx`·`LinkLines.tsx`(신규), 우측 디테일 패널 "연결" 섹션, 검증 경고 패널, 자동 링크 버튼.
-6. **레이캐스트 필터** — `src/viewport/scene/sceneOwner.ts` 주변 레이어 상수, `objects/room/*`(raycast 비활성), `viewport/instancing/InstancedScene.tsx`.
+6. **레이캐스트 필터** — `src/viewport/scene/sceneOwner.ts` 주변 레이어 상수, `models/Room/*`(raycast 비활성), `viewport/instancing/InstancedScene.tsx`.
 7. **설비 ID 바인딩** — metadata 확장, 라이브 스토어 매핑 (라이브 모드 착수 시).
 
 1~3만으로 "링크가 있으면 링크대로 동작"이 완성되고, 4는 AMR 배정 품질 개선, 5는 사용자가 링크를 만들 수 있게 한다. 사용성 확인을 빨리 하려면 1 → 5(최소: 생성/삭제/선) → 3 → 4 순도 가능.

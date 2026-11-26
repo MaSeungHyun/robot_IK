@@ -14,3 +14,11 @@ export const INSTANCE_SECTOR_SIZE = 24;
 /** After model animation/camera updates, before the composer's render callback at priority 1. */
 export const INSTANCE_SYNC_PRIORITY = 0.75;
 
+
+/** Rotate-gizmo angle readout: ground wedge radius (m), height above the floor (m) and colour. */
+export const ROTATE_READOUT = {
+  radius: 1.4,
+  lift: 0.04,
+  segments: 64,
+  color: "#22d3ee",
+} as const;

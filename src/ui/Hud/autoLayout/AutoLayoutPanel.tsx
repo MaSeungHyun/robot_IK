@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import type { ReactNode } from "react";
 import Badge from "@/components/Badge";
 import Button from "@/components/Button";
@@ -23,7 +24,19 @@ const int = (value: number) => Math.round(value).toLocaleString("ko-KR");
 
 /** Docked in the right properties column (replaces object properties while open): constraints form -> worker search -> the best layout is applied. */
 export default function AutoLayoutPanel() {
-  const { form, status, progress, result, error, setForm, start, cancel, setOpen } = useAutoLayoutStore();
+  const { form, status, progress, result, error, setForm, start, cancel, setOpen } = useAutoLayoutStore(
+    useShallow((state) => ({
+      form: state.form,
+      status: state.status,
+      progress: state.progress,
+      result: state.result,
+      error: state.error,
+      setForm: state.setForm,
+      start: state.start,
+      cancel: state.cancel,
+      setOpen: state.setOpen,
+    })),
+  );
   const running = status === "running";
   const field = (key: keyof AutoLayoutForm, label: string, unit: string, opts: { integer?: boolean; min?: number; max?: number } = {}) => (
     <NumberField

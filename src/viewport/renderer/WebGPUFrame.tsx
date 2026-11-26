@@ -1,6 +1,9 @@
+import { useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
-import { SCENE_ENVIRONMENT } from "@/viewport/lighting/sceneEnvironmentConfig";
+import { applyRendererEnvironment } from "@/viewport/environment/applySceneEnvironment";
 import type { BufferGeometry, InstancedBufferAttribute, InterleavedBufferAttribute, Material, Object3D } from "three";
+import { hasActiveOutlines } from "@/viewport/selection/SelectionOutline";
+import { preloadWebGPUOutlines, renderWebGPUOutlines } from "@/viewport/selection/SilhouetteOutlinePass";
 
 type InstancedGeometry = BufferGeometry & { isInstancedBufferGeometry?: boolean; instanceCount: number };
 
@@ -64,15 +67,17 @@ function sanitize(object: Object3D) {
  * priority (1) instead, so the frame order stays the same.
  */
 export default function WebGPUFrame() {
+  useEffect(() => {
+    void preloadWebGPUOutlines();
+  }, []);
   useFrame(({ gl, scene, camera }) => {
-    // WebGL draws into the composer's render target, so three never tone-maps there and the composer
-    // adds none: the WebGL picture is untone-mapped. R3F sets ACESFilmic, which WebGPU would apply to the
-    // whole frame (and to the outline/ribbons, which ignore toneMapped there). Match WebGL instead.
-    // Single source: SceneEnvironment (AgX for every scene, like the WebGL composer's ToneMapping pass).
-    if (gl.toneMapping !== SCENE_ENVIRONMENT.toneMapping) gl.toneMapping = SCENE_ENVIRONMENT.toneMapping;
+    // AgX, exposure, output colour space: SceneEnvironment is the source of truth; re-apply here so
+    // the values are current in the same frame as gl.render (HMR and first frame included).
+    applyRendererEnvironment(gl);
     scene.traverseVisible(sanitize);
     try {
-      gl.render(scene, camera);
+      if (hasActiveOutlines()) renderWebGPUOutlines(gl, scene, camera);
+      else gl.render(scene, camera);
     } catch (error) {
       // One bad draw must not kill the frame loop; log once instead of every frame.
       if (!reportedError) console.error("[WebGPU] render failed", error);

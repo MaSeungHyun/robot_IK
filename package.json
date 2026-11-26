@@ -1,8 +1,9 @@
 {
-  "name": "smart-factory",
+  "name": "factory-simulator",
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -29,7 +30,30 @@
     "test:packing": "node scripts/verify-ik.mjs --packing-only",
     "test:mount": "node scripts/mount-check.mjs",
     "test:forklift-split": "node scripts/compare-forklifts.mjs",
-    "test:dock-yaw": "node scripts/flow-check.mjs --file=scripts/fixtures/pallet-feed-dock.json --at=1200"
+    "test:dock-yaw": "node scripts/flow-check.mjs --file=scripts/fixtures/pallet-feed-dock.json --at=1200",
+    "electron:dev": "node scripts/electron-dev.mjs",
+    "electron:start": "npm run build && electron .",
+    "electron:build": "npm run build && electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.grapicar.factorysimulator",
+    "productName": "Factory Simulator",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/main.cjs",
+      "electron/preload.cjs",
+      "electron/splashWindow.cjs",
+      "electron/icon.ico",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "icon": "electron/icon.ico",
+      "signExecutable": false,
+      "artifactName": "factory-simulator-${arch}.exe"
+    }
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
@@ -54,6 +78,8 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^10.10.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.6",

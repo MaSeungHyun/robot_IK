@@ -1,7 +1,7 @@
 import type { Object3D } from "three";
 import type { ThreeEvent } from "@react-three/fiber";
-import AMR, { AMRPath } from "@/objects/amr/AMR";
-import ForkliftModel from "@/objects/forklift/ForkliftModel";
+import AMR, { AMRPath } from "@/models/AMR/AMR";
+import ForkliftModel from "@/models/Forklift/ForkliftModel";
 import type { CycleVehicle } from "@/domain/cycle/CycleVehicle";
 import { minimapLive } from "@/viewport/minimap/minimapBridge";
 import { clickEquipment, inspectEquipment, playHover } from "@/viewport/selection/inspectEquipment";

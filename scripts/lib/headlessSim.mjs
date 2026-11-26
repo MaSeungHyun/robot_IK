@@ -39,7 +39,7 @@ export async function openHarness() {
 const { conveyorKeepOut } = await load("/src/domain/robot/ik/keepOut.ts");
   const { SimulationClock } = await load("/src/domain/simulation/simulationClock.ts");
   const { SIMULATOR_CONFIG } = await load("/src/constants/simulatorLayout.ts");
-  const { createScannerModel } = await load("/src/objects/scanner/scannerModel.ts");
+  const { createScannerModel } = await load("/src/models/Scanner/scannerModel.ts");
   const scannerModel = createScannerModel(scannerGltf.scene);
   /** Runs one template headless for `seconds` of sim time at `speed` (1/60 s frames, unlimited wall budget). */
   function run(index, seconds, speed, options = {}) {

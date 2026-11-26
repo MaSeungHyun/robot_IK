@@ -17,5 +17,39 @@ export default defineConfig(({ mode }) => {
         "@": path.resolve(__dirname, "./src"),
       },
     },
+
+    // 벤더 청크 분리: 스플래시 진입 청크가 three · r3f 를 기다리지 않게 한다
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: "three",
+                test: (id: string) =>
+                  /[\\/]node_modules[\\/]three[\\/]/.test(id) && !/three\.(webgpu|tsl)/.test(id),
+                priority: 30,
+              },
+              {
+                name: "r3f",
+                test: /[\\/]node_modules[\\/](@react-three|three-stdlib|three-mesh-bvh|closed-chain-ik|camera-controls|maath|troika-[^\\/]+|suspend-react|its-fine|@monogrid|stats-gl|detect-gpu|meshline|@use-gesture)[\\/]/,
+                priority: 20,
+              },
+              {
+                name: "react",
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler|zustand|use-sync-external-store)[\\/]/,
+                // r3f 그룹보다 먼저 잡아야 진입 청크(스플래시)가 three · r3f 를 끌고 오지 않는다
+                priority: 25,
+              },
+              {
+                name: "ui",
+                test: /[\\/]node_modules[\\/](lucide-react|radix-ui|@radix-ui|@floating-ui|clsx|tailwind-merge)[\\/]/,
+                priority: 10,
+              },
+            ],
+          },
+        },
+      },
+    },
   };
 });

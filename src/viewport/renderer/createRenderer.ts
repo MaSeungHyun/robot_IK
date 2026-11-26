@@ -113,6 +113,11 @@ function installMaterialFallbacks(
       node.opacity = line.opacity;
       node.depthTest = line.depthTest;
       node.depthWrite = line.depthWrite;
+      node.depthFunc = line.depthFunc;
+      node.blending = line.blending;
+      node.polygonOffset = line.polygonOffset;
+      node.polygonOffsetFactor = line.polygonOffsetFactor;
+      node.polygonOffsetUnits = line.polygonOffsetUnits;
       node.toneMapped = line.toneMapped;
       return node;
     }

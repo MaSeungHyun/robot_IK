@@ -161,6 +161,12 @@ export type FactoryForkliftAgent = {
 /** Pallet an AMR left on an unload dock; a depalletizing robot takes its boxes (top first) onto a belt. */
 /** `keep`: the emptied pallet stays (pallet cycle shuttle), `onEmpty` runs once it is empty. */
 type AgentRow = EquipmentSnapshot["agents"][number];
+/** Sorts boxes highest first in place; world heights are read once per box instead of twice per comparison. */
+function sortTopFirst(boxes: Cargo[], scratch: Vector3) {
+  const height = new Map<Cargo, number>();
+  for (const box of boxes) height.set(box, box.node.getWorldPosition(scratch).y);
+  return boxes.sort((a, b) => (height.get(b) ?? 0) - (height.get(a) ?? 0));
+}
 const pathLength = (points: Vector3[]) => points.reduce((sum, p, i) => (i ? sum + p.distanceTo(points[i - 1]) : 0), 0);
 /** Driven length of a planned route starting at `from`. */
 const routeLength = (from: Vector3, points: Vector3[]) => (points.length ? Math.hypot(points[0].x - from.x, points[0].z - from.z) + pathLength(points) : 0);
@@ -485,7 +491,7 @@ export class FactorySimulator {
       this.railNet = new RailNetwork(rails, transfers, this.root, {
         held: (tf, item, done) => {
           for (const box of item.boxes as Cargo[]) { box.state = "placed"; this.feedBoxIds.add(box.id); }
-          const boxes = (item.boxes as Cargo[]).sort((a, b) => b.node.getWorldPosition(new Vector3()).y - a.node.getWorldPosition(this.point).y);
+          const boxes = sortTopFirst(item.boxes as Cargo[], this.point);
           this.unloadLoads.push({ dock: tf.object, group: item.group, boxes, top: 0, scan: true, keep: true, onEmpty: done });
           log("info", `${tf.object.name}: 팔레트 수령 · 로봇 하역 시작`, `박스 ${boxes.length}`);
         },
@@ -1110,7 +1116,7 @@ export class FactorySimulator {
     routes.hold = this.holdOnDeck(run.group, agent);
     agent.dispatch.request(run.group, () => {
       const group = run.group;
-      const boxes = run.boxes.sort((a, b) => b.node.getWorldPosition(new Vector3()).y - a.node.getWorldPosition(this.point).y);
+      const boxes = sortTopFirst(run.boxes, this.point);
       for (const box of boxes) box.state = "placed";
       for (const box of boxes) this.feedBoxIds.add(box.id);
       const deck = dock.id.startsWith("deckfeed:") ? this.beltById(dock.id.slice("deckfeed:".length)) : undefined;

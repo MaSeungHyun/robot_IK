@@ -17,6 +17,7 @@ import { useAgvPathStore } from "@/stores/useAgvPathStore";
 import { pickLinkEnd } from "@/viewport/editor/links/pickLinkEnd";
 import { LINKABLE_KINDS } from "@/types/links";
 import DropInGroup from "@/viewport/editor/DropInGroup";
+import { useRotateReadout } from "@/viewport/editor/useRotateReadout";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
 import { palletBaseY, palletPedestalPose, robotElevation } from "@/domain/layout/robotPedestals";
 
@@ -52,6 +53,7 @@ export default function EditableEquipment({
   const linking = useLinkModeStore((s) => s.active);
   const gizmo = useRef<TransformControlsImpl>(null);
   const cancelled = useRef(false);
+  const rotateReadout = useRotateReadout();
   const gizmoShown = !!object && active && !modal && !linking && tool !== "select";
   // Esc during a gizmo drag: put the object back and end the drag (dragging=false re-enables
   // the orbit controls through drei's dragging-changed listener).
@@ -67,10 +69,13 @@ export default function EditableEquipment({
       controls.reset();
       controls.pointerUp({ button: 0 });
       cancelled.current = false;
+      rotateReadout.end();
       useLivePoseStore.getState().clear(entity.id);
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
+    // rotateReadout is rebuilt each render but only touches refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gizmoShown, entity.id]);
   // A pallet mounted on an AMR rides its deck while the AMR is moved live (gizmo, modal G/R,
   // group transform): copy the carrier group's pose every frame unless the pallet itself is selected.
@@ -125,6 +130,7 @@ export default function EditableEquipment({
       >
         <DropInGroup id={entity.id}>{children}</DropInGroup>
       </group>
+      {object && gizmoShown && rotateReadout.readout}
       {object && gizmoShown && (
         <TransformControls
           ref={gizmo}
@@ -136,6 +142,9 @@ export default function EditableEquipment({
           showY={tool === "rotate"}
           showZ={tool === "translate"}
           size={0.75}
+          onMouseDown={() => {
+            if (tool === "rotate") rotateReadout.begin(object);
+          }}
           onObjectChange={() => {
             // Live line snap: a conveyor/scanner end jumps onto a nearby free end while dragging (release keeps it).
             if (entity.kind === "conveyor" || entity.kind === "scanner") {
@@ -147,9 +156,11 @@ export default function EditableEquipment({
                 object.rotation.y = snapped.yaw;
               }
             }
+            if (tool === "rotate") rotateReadout.update(object);
             if (entity.kind === "robot") useLivePoseStore.getState().set(entity.id, object.position.x, object.position.z);
           }}
           onMouseUp={() => {
+            rotateReadout.end();
             if (cancelled.current) return;
             updatePose(entity.id, {
               x: object.position.x,

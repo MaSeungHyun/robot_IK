@@ -4,6 +4,7 @@ import { useModelsSettled } from "@/stores/useModelStore";
 import { useThumbnailStore } from "@/stores/useThumbnailStore";
 import { useWarmupStore } from "@/stores/useWarmupStore";
 import logo from "@/assets/images/logo_grapicar.png";
+import { revealAppWindow } from "@/lib/appWindow";
 /** Loading stages in order: [from %, to %] of the single bar, label and the task line under it. */
 const STAGES = {
   download: {
@@ -67,6 +68,8 @@ export default function StartupOverlay() {
   const [closing, setClosing] = useState(false);
   useEffect(() => {
     if (!done) return;
+    // 모델 · 셰이더 · 썸네일이 끝나면 일렉트론 메인 창을 띄우고 스플래시를 닫는다
+    revealAppWindow();
     // 500 ms = bar width transition (duration-500) + 400 ms hold at 100%.
     const fade = setTimeout(() => setClosing(true), 900);
     return () => clearTimeout(fade);

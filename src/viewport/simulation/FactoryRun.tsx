@@ -1,21 +1,21 @@
 import type { Object3D } from "three";
 import { minimapLive } from "@/viewport/minimap/minimapBridge";
-import FloorRoom from "@/objects/room/FloorRoom";
+import FloorRoom from "@/models/Room/FloorRoom";
 import { useEffect } from "react";
 import { clickBox, clickEquipment, inspectEquipment, playHover, resetCursor } from "@/viewport/selection/inspectEquipment";
-import Scanner from "@/objects/scanner/Scanner";
+import Scanner from "@/models/Scanner/Scanner";
 import type { ThreeEvent } from "@react-three/fiber";
 import { cargoBoxId, sceneOwner } from "@/viewport/scene/sceneOwner";
 import FactoryArm from "@/viewport/simulation/FactoryArm";
 import useFactoryRuntime from "@/viewport/simulation/useFactoryRuntime";
 import type { SimulatorRunProps } from "@/viewport/simulation/types";
-import AMR from "@/objects/amr/AMR";
-import ConveyorBelt from "@/objects/conveyor/ConveyorBelt";
-import Dock from "@/objects/dock/Dock";
-import Rack from "@/objects/rack/Rack";
-import Door from "@/objects/door/Door";
-import { Rail, Transfer } from "@/objects/rail/RailTransfer";
-import Forklift from "@/objects/forklift/Forklift";
+import AMR from "@/models/AMR/AMR";
+import ConveyorBelt from "@/models/Conveyor/ConveyorBelt";
+import Dock from "@/models/Dock/Dock";
+import Rack from "@/models/Rack/Rack";
+import Door from "@/models/Door/Door";
+import { Rail, Transfer } from "@/models/Rail/RailTransfer";
+import Forklift from "@/models/Forklift/Forklift";
 import CycleVehicleView from "@/viewport/simulation/CycleVehicleView";
 
 // Play mode: a click opens the object's Details (see clickEquipment).

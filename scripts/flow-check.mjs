@@ -42,7 +42,7 @@ try {
 const { conveyorKeepOut } = await load("/src/domain/robot/ik/keepOut.ts");
   const { SimulationClock } = await load("/src/domain/simulation/simulationClock.ts");
   const { SIMULATOR_CONFIG } = await load("/src/constants/simulatorLayout.ts");
-  const { createScannerModel } = await load("/src/objects/scanner/scannerModel.ts");
+  const { createScannerModel } = await load("/src/models/Scanner/scannerModel.ts");
   const { validateScene } = await load("/src/domain/amr/navigation/sceneValidation.ts");
   const scannerModel = createScannerModel(scannerGltf.scene);
   const checkpoints = (args.find(a => a.startsWith("--at=")) ?? "--at=300,600").slice(5).split(",").map(Number);

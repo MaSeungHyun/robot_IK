@@ -4,6 +4,7 @@ import { useThree, type RootState } from "@react-three/fiber";
 import { Group, HalfFloatType, Mesh, Texture, WebGLRenderTarget, type BufferGeometry, type Camera, type Material, type Object3D, type Scene } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { useGLTF } from "@/lib/three/gltfLoader";
+import { trackGpuJob } from "@/lib/three/rendererLifecycle";
 import { findGlbNode, stripLights } from "@/lib/three/glbNode";
 import { releaseEquipment } from "@/stores/actions/loadTemplate";
 import { useSceneStore } from "@/stores/useSceneStore";
@@ -54,11 +55,14 @@ function cloneProp(scene: Object3D, url: string, prop: TemplateProp, pedestalKey
   return clone;
 }
 
-const uploaded = new WeakSet<Texture>();
+/** 렌더러별로 이미 GPU 에 올린 텍스처. 렌더러(WebGL <-> WebGPU)를 바꾸면 새 렌더러에는 다시 올려야 한다 */
+const uploadedByRenderer = new WeakMap<object, WeakSet<Texture>>();
 type Renderer = RootState["gl"] & { initTexture?: (t: Texture) => void; compileAsync?: (o: Object3D, c: Camera, s?: Scene) => Promise<unknown> };
 
 /** Uploads the chunk's textures (budgeted per frame) and compiles its programs against the live scene's lights before it shows. */
 async function warmUp(roots: Object3D[], gl: Renderer, camera: Camera, scene: Scene, frame: () => Promise<void>, cancelled: () => boolean) {
+  let uploaded = uploadedByRenderer.get(gl);
+  if (!uploaded) uploadedByRenderer.set(gl, (uploaded = new WeakSet<Texture>()));
   const textures = new Set<Texture>();
   for (const root of roots) root.traverse((o) => {
     const material = (o as Mesh).material;
@@ -71,7 +75,7 @@ async function warmUp(roots: Object3D[], gl: Renderer, camera: Camera, scene: Sc
     uploaded.add(texture);
     gl.initTexture?.(texture);
   }
-  if (!gl.compileAsync) return;
+  if (!gl.compileAsync || cancelled()) return;
   const probe = new Group();
   for (const root of roots) probe.add(root);
   // The composer renders the scene into a linear HalfFloat buffer: compile for that output (not the canvas's sRGB),
@@ -79,7 +83,7 @@ async function warmUp(roots: Object3D[], gl: Renderer, camera: Camera, scene: Sc
   const previous = gl.getRenderTarget();
   const offscreen = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
   let pending: Promise<unknown> | null = null;
-  try { gl.setRenderTarget(offscreen); pending = gl.compileAsync(probe, camera, scene); } catch { /* compiled lazily on first draw instead */ } finally { gl.setRenderTarget(previous); }
+  try { gl.setRenderTarget(offscreen); pending = trackGpuJob(gl, gl.compileAsync(probe, camera, scene)); } catch { /* compiled lazily on first draw instead */ } finally { gl.setRenderTarget(previous); }
   try { await pending; } catch { /* idem */ }
   offscreen.dispose();
   for (const root of roots) probe.remove(root);

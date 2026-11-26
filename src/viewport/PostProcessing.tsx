@@ -1,12 +1,13 @@
 import {
   SelectiveBloom,
   EffectComposer,
+  EffectComposerContext,
   ToneMapping,
   selectionContext,
 } from "@react-three/postprocessing";
 import { ToneMappingMode, type EffectComposer as EffectComposerImpl, type SelectiveBloomEffect } from "postprocessing";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useContext, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { HalfFloatType, Matrix4 } from "three";
 import type { AmbientLight, Camera } from "three";
@@ -18,6 +19,9 @@ import {
   selectBloomEnabled,
   useViewportSettingsStore,
 } from "@/stores/useViewportSettingsStore";
+import { SCENE_ENVIRONMENT } from "@/viewport/environment/sceneEnvironmentConfig";
+import { syncComposerExposure } from "@/viewport/environment/applySceneEnvironment";
+import { SilhouetteOutlinePass } from "@/viewport/selection/SilhouetteOutlinePass";
 
 /** Bloom buffer scale vs the drawing buffer: normal / while the camera moves or playback >= FAST_SPEED. */
 const BLOOM_SCALE = 0.5;
@@ -25,6 +29,16 @@ const BLOOM_SCALE_BUSY = 0.25;
 const FAST_SPEED = 4;
 /** Full-quality bloom comes back after the camera has been still this long (ms). */
 const BLOOM_IDLE_MS = 400;
+
+function SilhouetteOutlineEffect() {
+  const { composer } = useContext(EffectComposerContext);
+  useLayoutEffect(() => {
+    const pass = new SilhouetteOutlinePass();
+    composer.addPass(pass);
+    return () => composer.removePass(pass);
+  }, [composer]);
+  return null;
+}
 
 export default function PostProcessing({
   lights,
@@ -68,6 +82,11 @@ export default function PostProcessing({
     const scale = busy ? BLOOM_SCALE_BUSY : BLOOM_SCALE;
     if (effect.resolution.scale !== scale) effect.resolution.scale = scale;
   }, 0.4);
+  // AgX 노출은 후처리 패스 유니폼으로 따로 넣는다. gl.toneMappingExposure만으로는 반영되지 않는다.
+  useFrame(({ gl }) => {
+    if (!composer.current) return;
+    syncComposerExposure(gl, composer.current, SCENE_ENVIRONMENT.exposure);
+  }, 0.55);
   // Before the composer renders (priority 1) in the same frame the default camera changed.
   useFrame((state) => {
     if (!composer.current) return;
@@ -87,7 +106,7 @@ export default function PostProcessing({
   }, 0.5);
 
   return (
-    // stencilBuffer: the selection outline masks its silhouette in the stencil buffer.
+    // Depth texture (via SilhouetteOutlinePass.needsDepthTexture) is used to keep only the visible silhouette.
     <EffectComposer
       ref={composer}
       camera={pinnedCamera}
@@ -114,6 +133,7 @@ export default function PostProcessing({
         />
       )}
       {toneMapping === "agx" || warming ? <ToneMapping mode={ToneMappingMode.AGX} /> : <></>}
+      <SilhouetteOutlineEffect />
     </EffectComposer>
   );
 }

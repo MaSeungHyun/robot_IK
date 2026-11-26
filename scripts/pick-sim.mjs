@@ -43,7 +43,7 @@ try {
 const { conveyorKeepOut } = await load("/src/domain/robot/ik/keepOut.ts");
   const { SimulationClock } = await load("/src/domain/simulation/simulationClock.ts");
   const { SIMULATOR_CONFIG } = await load("/src/constants/simulatorLayout.ts");
-  const { createScannerModel } = await load("/src/objects/scanner/scannerModel.ts");
+  const { createScannerModel } = await load("/src/models/Scanner/scannerModel.ts");
   const scannerModel = createScannerModel(scannerGltf.scene);
   const fileArg = args.find(a => a.startsWith("--file="));
 const template = fileArg ? JSON.parse((await import("node:fs")).readFileSync(fileArg.slice(7), "utf8")) : SCENE_TEMPLATES[templateIndex];
@@ -69,7 +69,7 @@ const template = fileArg ? JSON.parse((await import("node:fs")).readFileSync(fil
     let seed = 12345; const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
     const world = new FactorySimulator(objects, boxGltf.scene, palletGltf.scene, getSettings, undefined, random, links);
     const scene = new THREE.Scene(); scene.add(world.root);
-    // Same sensor registration as objects/scanner/Scanner.tsx (React-only in the app).
+    // Same sensor registration as models/Scanner/Scanner.tsx (React-only in the app).
     for (const entity of objects.filter(o => o.kind === "scanner")) {
       const point = scannerModel.localPoint.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), entity.yaw); point.x += entity.x; point.z += entity.z;
       world.inspection.register(entity.id, { point, normal: new THREE.Vector3(Math.sin(entity.yaw), 0, Math.cos(entity.yaw)), halfWidth: scannerModel.halfWidth, floor: 0 });

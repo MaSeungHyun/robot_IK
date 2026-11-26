@@ -8,6 +8,7 @@ import { useModalTransformStore } from "@/stores/useModalTransformStore";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
 import { SIMULATOR_CONFIG } from "@/constants/simulatorLayout";
 import { editableGroups } from "@/viewport/editor/editableRegistry";
+import { useRotateReadout } from "@/viewport/editor/useRotateReadout";
 
 type Pose = { id: string; x: number; z: number; yaw: number };
 
@@ -42,6 +43,7 @@ export default function GroupTransform() {
   const linking = useLinkModeStore((s) => s.active);
   const pivot = useMemo(() => new Group(), []);
   const gizmo = useRef<TransformControlsImpl>(null);
+  const rotateReadout = useRotateReadout();
   const start = useRef<ReturnType<typeof capture> | null>(null);
   const shown = editing && key.includes("|") && tool !== "select" && !modal && !linking;
 
@@ -80,6 +82,7 @@ export default function GroupTransform() {
       const from = start.current;
       start.current = null;
       controls.pointerUp({ button: 0 });
+      rotateReadout.end();
       if (from) { pivot.position.set(from.cx, 0, from.cz); pivot.rotation.set(0, 0, 0); }
     };
     window.addEventListener("keydown", keydown, true);
@@ -92,6 +95,7 @@ export default function GroupTransform() {
   return (
     <>
       <primitive object={pivot} />
+      {rotateReadout.readout}
       <TransformControls
         ref={gizmo}
         object={pivot}
@@ -102,9 +106,10 @@ export default function GroupTransform() {
         showY={tool === "rotate"}
         showZ={tool === "translate"}
         size={0.75}
-        onMouseDown={() => { start.current = capture(); }}
-        onObjectChange={() => preview()}
+        onMouseDown={() => { start.current = capture(); if (tool === "rotate") rotateReadout.begin(pivot); }}
+        onObjectChange={() => { preview(); if (tool === "rotate") rotateReadout.update(pivot); }}
         onMouseUp={() => {
+          rotateReadout.end();
           const from = start.current;
           start.current = null;
           if (!from) return;

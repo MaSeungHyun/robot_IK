@@ -5,6 +5,7 @@ import { migrateTemplateDocks } from "@/domain/layout/dockMigration";
 import type { EquipmentKind,EquipmentPose,SceneEquipment,EquipmentSettings,ConveyorTurn,FloorSize } from "../types/layout";
 import { DEFAULT_LAYOUT,ROBOT_REACH_MAX,SIMULATOR_CONFIG as C,EDITOR_HISTORY_LIMIT,FLOOR_CONFIG } from "../constants/simulatorLayout";
 import { useSimulationStore } from "./useSimulationStore";
+import { useViewportSettingsStore } from "./useViewportSettingsStore";
 import { validateScene } from "@/domain/amr/navigation/sceneValidation";
 import { beltConnections,extendBelt } from "@/domain/conveyor/conveyorLayout";
 import { lineConveyorIds,lineScannerIds,scannerExtension,scannerOutletTaken } from "@/domain/conveyor/scannerBelt";
@@ -139,7 +140,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   inspected:null,inspect:id=>set(id?{inspected:id,selected:id}:{inspected:null}),
   undo:()=>{const state=get();if(!state.editing||!state.past.length)return;set({...state.past[state.past.length-1],past:state.past.slice(0,-1),future:[snapshot(state),...state.future],pending:null,errors:[]});},
   redo:()=>{const state=get();if(!state.editing||!state.future.length)return;set({...state.future[0],past:[...state.past,snapshot(state)].slice(-EDITOR_HISTORY_LIMIT),future:state.future.slice(1),pending:null,errors:[]});},
-  props:[],lighting:null,camera:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:true,setAutoConnect:autoConnect=>{if(get().editing)set({autoConnect});},selected:null,selection:[],pending:null,pendingPreset:null,editing:true,tool:"translate",errors:[],nextId:1,
+  props:[],lighting:null,camera:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:useViewportSettingsStore.getState().autoConnect,setAutoConnect:autoConnect=>{if(get().editing){set({autoConnect});useViewportSettingsStore.getState().setAutoConnectDefault(autoConnect);}},selected:null,selection:[],pending:null,pendingPreset:null,editing:true,tool:"translate",errors:[],nextId:1,
   // Link mode (🔗) owns equipment clicks: nothing gets newly selected until it is turned off.
   select:selected=>{const state=get();if(selected&&state.editing&&useLinkModeStore.getState().active)return;if(state.selected!==selected||state.inspected!==null||state.selection.length>1)set({selected,selection:selected?[selected]:[],inspected:null});},
   toggleSelect:id=>{
@@ -339,7 +340,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   remove:id=>{if(!get().editing||!get().settings[id])return;set(state=>{const gone=new Set([id,...mountedPallets(state.objects,state.settings,new Set([id])).map(o=>o.id)]);const next={...state.settings};for(const g of gone)delete next[g];return {...history(state),objects:state.objects.filter(object=>!gone.has(object.id)),links:state.links.filter(link=>!gone.has(link.from)&&!gone.has(link.to)),settings:next,selected:state.selected&&gone.has(state.selected)?null:state.selected,selection:state.selection.filter(s=>!gone.has(s)),errors:[]};});},
   edit:()=>{if(get().editing)return;useSimulationStore.getState().reset();set({editing:true,errors:[],inspected:null});},
   complete:()=>{const state=get(),errors=validateScene(state.objects,state.settings,state.links);if(!errors.length)useSimulationStore.getState().reset();set({errors,editing:errors.length>0,pending:null,inspected:null});},
-  clear:()=>{if(!get().editing)useSimulationStore.getState().reset();set({...history(get()),props:[],lighting:null,camera:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:true,selected:null,pending:null,editing:true,errors:[]});},
+  clear:()=>{if(!get().editing)useSimulationStore.getState().reset();set({...history(get()),props:[],lighting:null,camera:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:useViewportSettingsStore.getState().autoConnect,selected:null,pending:null,editing:true,errors:[]});},
   loadTemplate: (source) => {
     const state = get();
     if (!state.editing) return false;

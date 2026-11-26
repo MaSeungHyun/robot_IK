@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Maximize2, Minimize2, X } from "lucide-react";
 import { footprint } from "@/domain/amr/navigation/layoutNavigation";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
@@ -13,6 +13,8 @@ import { cn } from "@/lib/style";
 import { useSimulationStore } from "@/stores/useSimulationStore";
 
 /** Width follows the viewport (18 %, clamped); height = width / viewport aspect. */
+const ICON_BUTTON =
+  "flex size-6 items-center justify-center rounded-sm border border-white/10 bg-bg-primary/80 text-text-secondary outline-none transition-colors hover:bg-white/10 hover:text-text-primary focus-visible:ring-1 focus-visible:ring-white/40";
 const WIDTH_RATIO = 0.18,
   MIN_WIDTH = 180,
   MAX_WIDTH = 300,
@@ -95,6 +97,7 @@ export default function Minimap() {
   );
   const setFullscreen =
     useViewportSettingsStore.getState().setMinimapFullscreen;
+  const toggleMinimap = useViewportSettingsStore.getState().toggleMinimap;
   const view = useRef({ scale: 1, ox: 0, oz: 0 });
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 220, height: 124 });
@@ -361,16 +364,27 @@ export default function Minimap() {
       )}
       style={fullscreen ? { top: headerOffset + 12 } : undefined}
     >
-      <button
-        type="button"
-        aria-label={fullscreen ? "??? ??" : "??? ????"}
-        title={fullscreen ? "?? (Esc)" : "????"}
-        aria-pressed={fullscreen}
-        onClick={() => setFullscreen(!fullscreen)}
-        className="absolute right-2 top-2 z-10 flex size-6 items-center justify-center rounded-sm border border-white/10 bg-bg-primary/80 text-text-secondary outline-none transition-colors hover:bg-white/10 hover:text-text-primary focus-visible:ring-1 focus-visible:ring-white/40"
-      >
-        {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-      </button>
+      <div className="absolute right-2 top-2 z-10 flex gap-1">
+        <button
+          type="button"
+          aria-label={fullscreen ? "미니맵 축소" : "미니맵 확대"}
+          title={fullscreen ? "축소 (Esc)" : "확대"}
+          aria-pressed={fullscreen}
+          onClick={() => setFullscreen(!fullscreen)}
+          className={ICON_BUTTON}
+        >
+          {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        </button>
+        <button
+          type="button"
+          aria-label="미니맵 끄기"
+          title="끄기"
+          onClick={toggleMinimap}
+          className={ICON_BUTTON}
+        >
+          <X size={14} />
+        </button>
+      </div>
       {fullscreen && (
         <ul
           aria-label="미니맵 범례"

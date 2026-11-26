@@ -16,7 +16,7 @@ import type { SimMetrics } from "@/domain/layout/autoLayout";
 import { robotElevation } from "@/domain/layout/robotPedestals";
 import { SimRecorder } from "@/domain/recording/SimRecorder";
 import type { SimRecording } from "@/domain/recording/simRecording";
-import { createScannerModel } from "@/objects/scanner/scannerModel";
+import { createScannerModel } from "@/models/Scanner/scannerModel";
 
 /** `scanner` (ScanTunnel.glb scene, optional): registers every scanner with the inspection like the viewer's Scanner.tsx, so scans run headless. */
 export type SimModels = { robot: Group; box: Group; pallet: Group; scanner?: Group };

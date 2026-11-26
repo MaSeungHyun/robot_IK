@@ -3,7 +3,7 @@ import { useGLTF } from "@/lib/three/gltfLoader";
 import { MODEL } from "@/viewport/models/modelUrls";
 import type { ConveyorTurn } from "@/types/layout";
 import { buildConveyorGhost } from "@/viewport/editor/ghostModels";
-import { railInOutModel, railInOutUrl } from "@/objects/conveyor/glbConveyors";
+import { railInOutModel, railInOutUrl } from "@/models/Conveyor/glbConveyors";
 import { translucentClone } from "@/lib/three/translucentClone";
 import { useSceneStore } from "@/stores/useSceneStore";
 

@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* electron/main.cjs TITLE_BAR_HEIGHT 와 같아야 한다 */
+:root {
+  --titlebar-height: 44px;
+  /* 헤더 오른쪽 첫 컨트롤과 윈도우 버튼 사이 여백 */
+  --titlebar-control-gap: 10px;
+  /* env(titlebar-area-*) 가 없을 때 Windows 캡션 버튼 너비 */
+  --titlebar-controls-fallback: 138px;
+}
+
 @theme static {
   --color-bg-primary: #1b1c1f;
   --color-bg-secondary: #0b202d;
@@ -92,4 +101,50 @@
     scrollbar-color: color-mix(in srgb, white 15%, transparent) transparent;
     &:hover { scrollbar-color: color-mix(in srgb, white 25%, transparent) transparent; }
   }
+}
+
+/* 일렉트론: 헤더는 창 전체 너비(아래 테두리가 윈도우 버튼 밑까지 이어진다).
+   titleBarOverlay 높이는 테두리 1px을 뺀 값이라, 버튼 아래 보더가 보인다. */
+.electron-window-header {
+  box-sizing: border-box;
+  width: 100%;
+  /* 윈도우 버튼(titleBarOverlay color)과 같은 불투명 배경 */
+  background-color: var(--color-bg-primary);
+  /* env 가 더 작거나 비어도 로고(h-10)·테두리(1px)가 잘리지 않게 최소 높이를 지킨다 */
+  height: max(var(--titlebar-height), env(titlebar-area-height, 0px));
+  overflow: visible;
+  grid-template-rows: 1fr;
+  -webkit-app-region: drag;
+  padding-left: max(0.5rem, env(titlebar-area-x, 0px));
+  /* 컨트롤 영역 너비 + 윈도우 버튼과의 여백. env 가 없으면 fallback + gap */
+  padding-right: calc(
+    var(--titlebar-control-gap) +
+    max(
+      var(--titlebar-controls-fallback),
+      100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)
+    )
+  );
+}
+
+.electron-window-header :is(
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  label,
+  [role="button"],
+  [role="menuitem"],
+  [role="option"],
+  [role="tab"],
+  [role="switch"],
+  [role="checkbox"],
+  [role="radio"],
+  [role="combobox"],
+  [role="listbox"],
+  [role="menu"],
+  [role="dialog"],
+  [role="slider"]
+) {
+  -webkit-app-region: no-drag;
 }

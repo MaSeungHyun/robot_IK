@@ -1,0 +1,84 @@
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
+
+/** 헤더 배경(--color-bg-primary)과 같은 기본 타이틀바 색 */
+const TITLE_BAR_COLOR = "#1b1c1f";
+
+/** 헤더 아이콘·글자(--color-text-primary)와 같은 윈도우 버튼 심볼 색 */
+const TITLE_BAR_SYMBOL_COLOR = "#f0f0f0";
+
+/** electron/preload.cjs 가 노출하는 API */
+interface ElectronAppApi {
+  /** 첫 화면 준비 완료를 알린다. 메인 창이 실제로 보이면 resolve 된다 */
+  ready: () => Promise<void>;
+  /** 윈도우 버튼 오버레이 색을 헤더와 맞춘다. 높이(테두리)는 메인이 유지한다 */
+  setTitleBarOverlay?: (options: { color: string; symbolColor: string }) => Promise<void>;
+}
+
+declare global {
+  interface Window {
+    electronApp?: ElectronAppApi;
+  }
+}
+
+interface AppWindowState {
+  /** 사용자에게 화면이 보이는지. 웹은 처음부터, 일렉트론은 스플래시가 닫히고 메인 창이 뜬 뒤 */
+  shown: boolean;
+}
+
+/** 앱 창 표시 상태. preload 가 없으면(웹 · 오류) 기다리지 않고 바로 보이는 것으로 둔다 */
+export const appWindow = createStore<AppWindowState>(() => ({
+  shown: typeof window === "undefined" || !window.electronApp,
+}));
+
+let readySent = false;
+
+/** 첫 화면 준비가 끝났음을 알린다. 일렉트론이면 메인 창을 띄우고 스플래시를 닫는다 (한 번만) */
+export function revealAppWindow() {
+  const api = window.electronApp;
+
+  if (readySent || !api) return;
+
+  readySent = true;
+
+  void api
+    .ready()
+    .catch((error: unknown) => console.error("Failed to reveal the app window:", error))
+    .finally(() => appWindow.setState({ shown: true }));
+}
+
+export function isAppWindowShown() {
+  return appWindow.getState().shown;
+}
+
+export function useAppWindowShown() {
+  return useStore(appWindow, (state) => state.shown);
+}
+
+/** CSS 색 문자열을 #rrggbb 로 바꾼다. 실패하면 fallback. */
+function cssColorToHex(value: string, fallback: string) {
+  const text = value.trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text);
+  if (hex) {
+    const raw = hex[1];
+    return raw.length === 3 ? `#${raw[0]}${raw[0]}${raw[1]}${raw[1]}${raw[2]}${raw[2]}` : `#${raw}`;
+  }
+  const rgb = /^rgba?\(\s*([0-9]+)[\s,]+([0-9]+)[\s,]+([0-9]+)/i.exec(text);
+  if (!rgb) return fallback;
+  const channel = (n: string) => Number(n).toString(16).padStart(2, "0");
+  return `#${channel(rgb[1])}${channel(rgb[2])}${channel(rgb[3])}`;
+}
+
+/** 헤더 토큰을 읽어 일렉트론 윈도우 버튼 색을 맞춘다. 웹에서는 아무 것도 하지 않는다. */
+export function syncTitleBarOverlay() {
+  const api = window.electronApp?.setTitleBarOverlay;
+  if (!api) return;
+
+  const styles = getComputedStyle(document.documentElement);
+  const color = cssColorToHex(styles.getPropertyValue("--color-bg-primary") || TITLE_BAR_COLOR, TITLE_BAR_COLOR);
+  const symbolColor = cssColorToHex(styles.getPropertyValue("--color-text-primary") || TITLE_BAR_SYMBOL_COLOR, TITLE_BAR_SYMBOL_COLOR);
+
+  void api({ color, symbolColor }).catch((error: unknown) => {
+    console.error("Failed to sync the title bar overlay:", error);
+  });
+}

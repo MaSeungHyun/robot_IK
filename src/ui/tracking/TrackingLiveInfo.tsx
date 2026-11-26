@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
 import { Vector3 } from "three";
+import { cn } from "@/lib/style";
 import { AGENT_LABELS } from "@/ui/Hud/equipment/amr/constants";
 import { useSimulationStore } from "@/stores/useSimulationStore";
 import { SceneObjectResolver, worldYaw } from "@/viewport/scene/sceneObjects";
-import { EQUIPMENT_REPORT_INTERVAL_MS, TELEMETRY_INTERPOLATION } from "@/constants/telemetry";
+import { EQUIPMENT_REPORT_INTERVAL_MS, TELEMETRY_INTERPOLATION, TRACKING_GAUGE } from "@/constants/telemetry";
 import { BufferedScalar, lerpAngleDeg, smoothingAlpha } from "@/lib/interpolation";
 
 /** Display smoothing time constants (wall ms): pose follows the moving model closely, speed is a noisier derivative. */
@@ -19,6 +20,8 @@ export default function TrackingLiveInfo({ id, amr }: Props) {
   const status = useRef<HTMLSpanElement>(null);
   const battery = useRef<HTMLSpanElement>(null);
   const speed = useRef<HTMLSpanElement>(null);
+  const batteryBar = useRef<HTMLDivElement>(null);
+  const speedBar = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const resolver = new SceneObjectResolver(),
@@ -30,6 +33,12 @@ export default function TrackingLiveInfo({ id, amr }: Props) {
     let source = useSimulationStore.getState().equipment;
     const write = (node: HTMLSpanElement | null, value: string) => {
       if (node && node.textContent !== value) node.textContent = value;
+    };
+    const setGauge = (node: HTMLDivElement | null, ratio: number, color?: string) => {
+      if (!node) return;
+      const width = `${(Math.min(Math.max(ratio, 0), 1) * 100).toFixed(1)}%`;
+      if (node.style.width !== width) node.style.width = width;
+      if (color && node.style.backgroundColor !== color) node.style.backgroundColor = color;
     };
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
@@ -79,6 +88,7 @@ export default function TrackingLiveInfo({ id, amr }: Props) {
       write(heading.current, `${wrapped === "360.0" ? "0.0" : wrapped}°`);
       if (!amr) return;
       write(speed.current, `${speedValue.toFixed(1)} m/s`);
+      setGauge(speedBar.current, speedValue / TRACKING_GAUGE.speedMax);
       write(
         status.current,
         agent
@@ -87,49 +97,67 @@ export default function TrackingLiveInfo({ id, amr }: Props) {
           : "—",
       );
       write(battery.current, agent && batteryShown !== undefined ? `${batteryShown.toFixed(1)}%` : "—");
+      const level = agent && batteryShown !== undefined ? batteryShown : 0;
+      setGauge(
+        batteryBar.current,
+        level / 100,
+        level <= TRACKING_GAUGE.batteryLow ? "#f87171" : level <= TRACKING_GAUGE.batteryWarn ? "#fbbf24" : "#4ade80",
+      );
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [id, amr]);
 
-  const row = "flex justify-between gap-3 whitespace-nowrap";
-  const label = "text-text-secondary whitespace-nowrap";
+  const label = "text-[10px] font-medium tracking-widest text-text-secondary";
+  const value = "text-xs tabular-nums text-text-primary";
+  const track = "h-1.5 overflow-hidden rounded-full bg-white/10";
+  const bar = "h-full w-0 rounded-full transition-[width,background-color] duration-300 ease-out";
 
   return (
-    <dl className="mt-1.5 grid gap-0.5 border-t border-brand-primary/30 pt-1.5 text-xs tabular-nums text-text-primary pb-1 gap-1">
-      <div className={row}>
-        <dt className={label}>POS</dt>
-        <dd>
-          <span ref={position} className="whitespace-pre-line">
-            —
-          </span>
-        </dd>
-      </div>
-      <div className={row}>
-        <dt className={label}>HDG</dt>
-        <dd>
-          <span ref={heading}>—</span>
-        </dd>
+    <dl className="mt-2 grid gap-2 border-t border-brand-primary/30 pt-2 pb-1">
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded bg-white/[.05] px-2 py-1">
+          <dt className={label}>POS</dt>
+          <dd className={value}>
+            <span ref={position} className="whitespace-pre-line">—</span>
+          </dd>
+        </div>
+        <div className="rounded bg-white/[.05] px-2 py-1">
+          <dt className={label}>HDG</dt>
+          <dd className={value}>
+            <span ref={heading}>—</span>
+          </dd>
+        </div>
       </div>
       {amr && (
         <>
-          <div className={row}>
+          <div className="flex items-center justify-between">
             <dt className={label}>STATE</dt>
-            <dd>
+            <dd className="rounded-full border border-brand-primary/50 bg-brand-primary/10 px-2 py-0.5 text-[10px] text-cyan-200">
               <span ref={status}>—</span>
             </dd>
           </div>
-          <div className={row}>
-            <dt className={label}>BATT</dt>
-            <dd>
-              <span ref={battery}>—</span>
-            </dd>
+          <div>
+            <div className="mb-1 flex items-baseline justify-between">
+              <dt className={label}>BATT</dt>
+              <dd className={value}>
+                <span ref={battery}>—</span>
+              </dd>
+            </div>
+            <div className={track} role="presentation">
+              <div ref={batteryBar} className={bar} />
+            </div>
           </div>
-          <div className={row}>
-            <dt className={label}>SPD</dt>
-            <dd>
-              <span ref={speed} className="tabular-nums">—</span>
-            </dd>
+          <div>
+            <div className="mb-1 flex items-baseline justify-between">
+              <dt className={label}>SPD</dt>
+              <dd className={value}>
+                <span ref={speed}>—</span>
+              </dd>
+            </div>
+            <div className={track} role="presentation">
+              <div ref={speedBar} className={cn(bar, "bg-cyan-400")} />
+            </div>
           </div>
         </>
       )}
