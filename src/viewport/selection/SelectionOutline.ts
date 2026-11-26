@@ -22,11 +22,11 @@ export const OUTLINE_CORE_COLOR = 0xeff8ff;
 /** 커스텀 아웃라인 색을 코어로 밝힐 때 흰색으로 섞는 비율. */
 export const OUTLINE_CORE_MIX = 0.72;
 
-/** 코어 선 두께 (CSS 픽셀). */
-export const OUTLINE_CORE_WIDTH_PX = 3;
+/** 코어 선 두께 (CSS 픽셀). 선택·연결(링크) 아웃라인에 같이 쓴다. */
+export const OUTLINE_CORE_WIDTH_PX = 6;
 
-/** 글로우 후광 두께 (CSS 픽셀). 마스크를 팽창해 실루엣 바깥으로 번짐을 만든다. */
-export const OUTLINE_GLOW_WIDTH_PX = 10;
+/** 글로우 후광 두께 (CSS 픽셀). 마스크를 팽창해 실루엣 바깥으로 번짐을 만든다. 코어의 두 배에 맞춰 비율을 유지한다. */
+export const OUTLINE_GLOW_WIDTH_PX = 20;
 
 /** 보이는 실루엣 글로우 불투명도. */
 export const OUTLINE_GLOW_OPACITY = 0.9;

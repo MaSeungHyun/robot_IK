@@ -1,11 +1,15 @@
 import { Grid } from "@react-three/drei";
+import { Suspense, lazy } from "react";
 import type { Material, Object3D } from "three";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
 
-/** 편집 격자 크기·색. WebGPU는 drei Grid(GLSL) 대신 gridHelper를 쓴다. */
-const GRID_SIZE = 10000;
-const GRID_DIVISIONS = 10000;
+/** 편집 격자·월드 X/Z 축의 한 변 길이 (월드 단위). 격자와 축이 같은 범위에서 끝난다. */
+export const GRID_SIZE = 5000;
+/** WebGPU 무한 격자 평면의 한 변 길이. 카메라를 따라다니므로 카메라 far보다 충분히 크게 잡는다. WorldAxes의 WebGPU 축 길이도 이 값을 쓴다. */
+export const INFINITE_GRID_SIZE = 20000;
+/** 지연 로드: three/webgpu를 쓰는 WebGPU 전용 모듈이라 WebGL 번들에는 넣지 않는다. */
+const InfiniteGridWebGPU = lazy(() => import("./InfiniteGridWebGPU"));
 const GRID_CELL_COLOR = "#666666";
 const GRID_SECTION_COLOR = "#555555";
 const GRID_CELL_SIZE = 0.25;
@@ -30,8 +34,20 @@ export function SceneGrid() {
   if (!showGrid) return null;
 
   if (webgpu) {
-    // drei Grid is a GLSL ShaderMaterial (WebGL only): a finite line grid, same cell/section colours.
-    return <gridHelper ref={skipDepthWrite} args={[GRID_SIZE, GRID_DIVISIONS, GRID_SECTION_COLOR, GRID_CELL_COLOR]} position={[0, GRID_Y, 0]} />;
+    // drei Grid is a GLSL ShaderMaterial (WebGL only): the TSL port draws the same infinite grid.
+    return (
+      <Suspense fallback={null}>
+        <InfiniteGridWebGPU
+          cellSize={GRID_CELL_SIZE}
+          sectionSize={GRID_SECTION_SIZE}
+          cellColor={GRID_CELL_COLOR}
+          sectionColor={GRID_SECTION_COLOR}
+          fadeDistance={GRID_FADE_DISTANCE}
+          size={INFINITE_GRID_SIZE}
+          y={GRID_Y}
+        />
+      </Suspense>
+    );
   }
 
   return (
