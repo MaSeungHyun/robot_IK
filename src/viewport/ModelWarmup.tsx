@@ -155,7 +155,7 @@ export default function ModelWarmup() {
           .then(() => (isWebGPURenderer(gl) || !live() ? null : warmPostProcessing(gl as WebGLRenderer)))
           // Silhouette outline programs / WebGPU pipelines + full-size RTs: do this before first selection
           // (placement selects the new object and would otherwise compile/allocate synchronously).
-          .then(() => (live() ? warmOutlinePrograms(gl as WebGLRenderer, camera) : null))
+          .then(() => (live() ? warmOutlinePrograms(gl as WebGLRenderer, camera, scene) : null))
           .then(() => { if (live()) setPhase("link"); })
           .then(() => (isWebGPURenderer(gl) || !live() ? null : linkPrograms(gl as WebGLRenderer)))
           .catch((error: unknown) => log("warning", "공장 조명 워밍업 실패", error instanceof Error ? error.message : String(error)));

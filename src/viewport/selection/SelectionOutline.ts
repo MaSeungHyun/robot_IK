@@ -1,4 +1,5 @@
 import {
+  BufferGeometry,
   Color,
   Group,
   InstancedMesh,
@@ -29,6 +30,12 @@ export const OUTLINE_GLOW_WIDTH_PX = 10;
 
 /** 보이는 실루엣 글로우 불투명도. */
 export const OUTLINE_GLOW_OPACITY = 0.9;
+
+/** 선택이 바뀐 뒤 비인스턴스 메시(스캐너·도어·AMR 램프 등)를 다시 찾는 첫 간격 (프레임). 비동기 로드로 늦게 붙는 메시를 잡는다. */
+const DIRECT_RESCAN_FIRST_FRAMES = 15;
+
+/** 비인스턴스 메시 재탐색 간격의 상한 (프레임). 간격은 탐색마다 두 배로 늘어 이 값에서 멈춘다 (매번 씬 전체를 훑지 않게). */
+const DIRECT_RESCAN_MAX_FRAMES = 600;
 
 const outlines = new Set<SelectionOutline>();
 
@@ -63,7 +70,14 @@ export class SelectionOutline {
   /** Non-instanced meshes of the selection (scanner, door, AMR lamps, skinned parts), re-collected periodically. */
   private direct: Mesh[] = [];
   private directAge = 0;
+  /** Frames until the next non-instanced rescan; 0 = scan on the next sync (right after a selection change). */
+  private directInterval = 0;
   private proxies = new Map<Mesh, Mesh>();
+  /**
+   * Proxy geometry per source geometry, kept across deselect / reselect so selecting again does not clone
+   * and upload the buffers anew. Freed when the source geometry is disposed, or with this outline.
+   */
+  private geometries = new Map<BufferGeometry, BufferGeometry>();
   private sceneRoot: Object3D | null = null;
 
   /** `color`: outline colour (default: neon cyan-blue). Linked equipment passes its own colour. */
@@ -98,7 +112,8 @@ export class SelectionOutline {
     if (key !== this.selected) {
       this.clear();
       this.selected = key;
-      this.directAge = Infinity;
+      this.directAge = 0;
+      this.directInterval = 0;
     }
     if (!key) return;
 
@@ -109,12 +124,17 @@ export class SelectionOutline {
     for (const proxy of this.proxies.values()) proxy.visible = false;
     for (const id of ids) instances.forEachSelected(id, this.add);
     // Equipment that is not instanced at all (scanner, door) or partly (AMR lamps, skinned meshes).
-    if (++this.directAge > 30) this.collectDirect(ids);
+    if (++this.directAge > this.directInterval) {
+      this.collectDirect(ids);
+      this.directInterval = this.directInterval
+        ? Math.min(this.directInterval * 2, DIRECT_RESCAN_MAX_FRAMES)
+        : DIRECT_RESCAN_FIRST_FRAMES;
+    }
     for (const mesh of this.direct) if (mesh.visible && mesh.parent) this.add(mesh);
     for (const [source, proxy] of this.proxies)
       if (!proxy.visible) {
+        // Geometry stays cached in `geometries` (shared with later selections).
         proxy.removeFromParent();
-        proxy.geometry.dispose();
         this.proxies.delete(source);
       }
   }
@@ -168,18 +188,35 @@ export class SelectionOutline {
     if (!isOutlineSource(source)) return;
     let proxy = this.proxies.get(source);
     if (!proxy) {
-      proxy = createProxy(source);
+      proxy = createProxy(source, this.proxyGeometry(source.geometry));
       this.proxies.set(source, proxy);
       this.maskScene.add(proxy);
     }
     proxy.visible = true;
   };
 
-  private clear() {
-    for (const proxy of this.proxies.values()) {
-      proxy.removeFromParent();
-      proxy.geometry.dispose();
+  private proxyGeometry(source: BufferGeometry) {
+    let copy = this.geometries.get(source);
+    if (!copy) {
+      // Own copy: WebGPU frees a geometry's GPU buffers when its last render object goes away, so a proxy
+      // sharing the source's geometry could destroy buffers the scene (or an instanced batch) still draws.
+      copy = source.clone();
+      this.geometries.set(source, copy);
+      source.addEventListener("dispose", this.onSourceDispose);
     }
+    return copy;
+  }
+
+  private onSourceDispose = (event: { target: BufferGeometry }) => {
+    const source = event.target;
+    source.removeEventListener("dispose", this.onSourceDispose);
+    this.geometries.get(source)?.dispose();
+    this.geometries.delete(source);
+  };
+
+  /** Drop the proxies (selection changed); their cached geometries are kept for the next selection. */
+  private clear() {
+    for (const proxy of this.proxies.values()) proxy.removeFromParent();
     this.maskScene.clear();
     this.proxies.clear();
   }
@@ -189,6 +226,12 @@ export class SelectionOutline {
     outlines.delete(this);
     this.clear();
     this.selected = null;
+    this.direct = [];
+    for (const [source, copy] of this.geometries) {
+      source.removeEventListener("dispose", this.onSourceDispose);
+      copy.dispose();
+    }
+    this.geometries.clear();
   }
 }
 
@@ -200,11 +243,8 @@ function isOutlineSource(node: Mesh) {
   return !materials.some((m) => m && m.transparent);
 }
 
-function createProxy(source: Mesh) {
+function createProxy(source: Mesh, geometry: BufferGeometry) {
   const skinned = (source as SkinnedMesh).isSkinnedMesh === true;
-  // Own geometry copy: WebGPU frees a geometry's GPU buffers when its last render object goes away, so a
-  // proxy sharing the source's geometry could destroy buffers the scene (or an instanced batch) still draws.
-  const geometry = source.geometry.clone();
   const proxy = skinned ? new SkinnedMesh(geometry) : new Mesh(geometry);
   if (skinned) {
     const src = source as SkinnedMesh;

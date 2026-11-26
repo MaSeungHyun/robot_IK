@@ -370,7 +370,7 @@ export class SilhouetteOutlinePass extends Pass {
 type GpuApi = {
   render(renderer: AnyRenderer, scene: Scene, camera: Camera): void;
   materials(): Material[];
-  warm(renderer: AnyRenderer, camera: Camera, root: Object3D): Promise<void>;
+  warm(renderer: AnyRenderer, camera: Camera, root: Object3D | null, scene: Object3D | null): Promise<void>;
 };
 
 let gpu: GpuApi | null = null;
@@ -465,11 +465,12 @@ function stencilDepthTexture() {
  * the full-size outline render targets, at startup. First selection then reuses the cache instead of
  * hitching on a synchronous program link or RT allocation.
  */
-export async function warmOutlinePrograms(gl: WebGLRenderer, camera: Camera) {
+export async function warmOutlinePrograms(gl: WebGLRenderer, camera: Camera, scene: Object3D | null = null) {
   if (isWebGPURenderer(gl)) {
     const api = await preloadWebGPUOutlines();
     const root = outlineWarmupRoot(api.materials()[0]);
-    await trackGpuJob(gl, api.warm(gl, camera, root));
+    // WebGPU: also the real scene into the outline's scene target (its own pipelines, separate from the canvas).
+    await trackGpuJob(gl, api.warm(gl, camera, root, scene));
     return;
   }
   const mask = maskMaterial();
@@ -507,9 +508,23 @@ export async function warmOutlinePrograms(gl: WebGLRenderer, camera: Camera) {
   }
 }
 
+/**
+ * Idle re-warm under WebGPU after models load or equipment is placed: new objects / instanced batches get
+ * new render objects, whose scene-target pipelines would otherwise be built on the next selected frame.
+ */
+export async function rewarmWebGPUOutlineScene(gl: object, scene: Object3D, camera: Camera) {
+  const api = await preloadWebGPUOutlines();
+  await trackGpuJob(gl, api.warm(gl as unknown as AnyRenderer, camera, null, scene));
+}
+
 /** WebGPU 아웃라인 패스가 예외를 던진 뒤 다시 시도하기까지 기다리는 시간 (ms). 한 번의 일시 오류로 영구히 꺼지지 않게 한다. */
 const OUTLINE_RETRY_MS = 3000;
+/** 연속 실패가 이 횟수에 이르면 렌더러가 바뀔 때까지 아웃라인을 끈다 (재시도마다 생기는 멈춤 반복 방지). */
+const OUTLINE_MAX_FAILURES = 3;
 let outlineRetryAt = 0;
+let outlineFailures = 0;
+/** 실패 횟수를 세고 있는 렌더러. 렌더러가 바뀌면(WebGL <-> WebGPU 전환) 카운터를 초기화한다 */
+let outlineFailureRenderer: object | null = null;
 
 export function renderWebGPUOutlines(renderer: AnyRenderer, scene: Scene, camera: Camera) {
   if (!hasActiveOutlines()) {
@@ -521,16 +536,25 @@ export function renderWebGPUOutlines(renderer: AnyRenderer, scene: Scene, camera
     renderer.render(scene, camera);
     return;
   }
-  if (performance.now() < outlineRetryAt) {
+  if (outlineFailureRenderer !== renderer) {
+    outlineFailureRenderer = renderer;
+    outlineFailures = 0;
+    outlineRetryAt = 0;
+  }
+  if (outlineFailures >= OUTLINE_MAX_FAILURES || performance.now() < outlineRetryAt) {
     renderer.render(scene, camera);
     return;
   }
   try {
     gpu.render(renderer, scene, camera);
+    outlineFailures = 0;
   } catch (error) {
+    outlineFailures++;
     // Keep the scene drawing (without outline) instead of freezing on every later frame.
     outlineRetryAt = performance.now() + OUTLINE_RETRY_MS;
-    console.error("[WebGPU] outline pass failed; retrying shortly", error);
+    if (outlineFailures >= OUTLINE_MAX_FAILURES)
+      console.error("[WebGPU] outline pass failed repeatedly; disabled until the renderer changes", error);
+    else console.error("[WebGPU] outline pass failed; retrying shortly", error);
     renderer.setRenderTarget(null);
     renderer.render(scene, camera);
   }

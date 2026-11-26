@@ -1,9 +1,22 @@
 import { useEffect } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { applyRendererEnvironment } from "@/viewport/environment/applySceneEnvironment";
 import type { BufferGeometry, InstancedBufferAttribute, InterleavedBufferAttribute, Material, Object3D } from "three";
 import { hasActiveOutlines } from "@/viewport/selection/SelectionOutline";
-import { preloadWebGPUOutlines, renderWebGPUOutlines } from "@/viewport/selection/SilhouetteOutlinePass";
+import {
+  preloadWebGPUOutlines,
+  renderWebGPUOutlines,
+  rewarmWebGPUOutlineScene,
+} from "@/viewport/selection/SilhouetteOutlinePass";
+import { isWebGPURenderer } from "@/viewport/renderer/createRenderer";
+import { isRendererLive } from "@/lib/three/rendererLifecycle";
+import { whenIdle } from "@/lib/three/compileInBatches";
+import { useSceneStore } from "@/stores/useSceneStore";
+import { useModelStore } from "@/stores/useModelStore";
+import { useWarmupStore } from "@/stores/useWarmupStore";
+
+/** 모델 로드·설비 배치 뒤 아웃라인용 파이프라인을 다시 프리컴파일하기까지 기다리는 시간 (ms). 연속 편집을 한 번으로 묶는다. */
+const OUTLINE_REWARM_DEBOUNCE_MS = 1200;
 
 type InstancedGeometry = BufferGeometry & { isInstancedBufferGeometry?: boolean; instanceCount: number };
 
@@ -67,9 +80,59 @@ function sanitize(object: Object3D) {
  * priority (1) instead, so the frame order stays the same.
  */
 export default function WebGPUFrame() {
+  const gl = useThree((state) => state.gl);
+  const get = useThree((state) => state.get);
   useEffect(() => {
     void preloadWebGPUOutlines();
   }, []);
+  // New objects / instanced batches need their own outline-scene-target pipelines; build them when idle
+  // (debounced) instead of on the next selected frame. Startup is covered by ModelWarmup.
+  useEffect(() => {
+    if (!isWebGPURenderer(gl)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
+    let again = false;
+    let disposed = false;
+    const run = async () => {
+      if (disposed || !useWarmupStore.getState().ready || !isRendererLive(get, gl)) return;
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      try {
+        await whenIdle();
+        if (disposed || !isRendererLive(get, gl)) return;
+        const { scene, camera } = get();
+        await rewarmWebGPUOutlineScene(gl, scene, camera);
+      } catch (error) {
+        console.warn("[WebGPU] outline re-warm failed", error);
+      } finally {
+        running = false;
+        if (again && !disposed) {
+          again = false;
+          schedule();
+        }
+      }
+    };
+    const schedule = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => void run(), OUTLINE_REWARM_DEBOUNCE_MS);
+    };
+    const unsubscribe = [
+      useSceneStore.subscribe((state, previous) => {
+        if (state.objects !== previous.objects) schedule();
+      }),
+      useModelStore.subscribe((state, previous) => {
+        if (state.scenes !== previous.scenes) schedule();
+      }),
+    ];
+    return () => {
+      disposed = true;
+      if (timer !== undefined) clearTimeout(timer);
+      for (const stop of unsubscribe) stop();
+    };
+  }, [gl, get]);
   useFrame(({ gl, scene, camera }) => {
     // AgX, exposure, output colour space: SceneEnvironment is the source of truth; re-apply here so
     // the values are current in the same frame as gl.render (HMR and first frame included).

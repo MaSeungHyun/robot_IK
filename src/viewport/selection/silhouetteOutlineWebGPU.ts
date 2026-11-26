@@ -1,14 +1,16 @@
 import {
+  BufferAttribute,
+  BufferGeometry,
   Color,
   DepthTexture,
   DoubleSide,
   FloatType,
+  Group,
   HalfFloatType,
   NoBlending,
   Mesh,
   NoToneMapping,
   PerspectiveCamera,
-  PlaneGeometry,
   RenderTarget,
   Scene,
   Vector3,
@@ -16,6 +18,7 @@ import {
   type Camera,
   type Material,
   type Object3D,
+  type SkinnedMesh,
 } from "three";
 import {
   Fn,
@@ -42,6 +45,9 @@ import {
   registeredOutlines,
 } from "@/viewport/selection/SelectionOutline";
 
+/** 마스크 프리컴파일용으로 씬에서 모으는 정점 속성 레이아웃 종류의 상한. 이상한 씬에서 스탠드인이 끝없이 늘지 않게 한다. */
+const WARM_SIGNATURE_LIMIT = 64;
+
 type AnyRenderer = {
   getRenderTarget(): unknown;
   setRenderTarget(target: unknown): void;
@@ -56,9 +62,18 @@ type AnyRenderer = {
   render(scene: Scene, camera: Camera): void;
 };
 
+type Compiler = AnyRenderer & {
+  compileAsync?: (scene: Object3D, camera: Camera, targetScene?: Object3D | null) => Promise<unknown>;
+};
+
 /**
  * WebGPU / TSL silhouette: render the scene to a color+depth target, draw a depth-tested
  * visible-only mask of the selection, then composite a neon core + soft outer glow.
+ *
+ * WebGPU caches node builds / pipelines per render context (target format, samples, depth), so the
+ * scene drawn into `sceneRT` needs its own pipelines, separate from the canvas ones. `warm()` builds
+ * them ahead of time (real scene into sceneRT, mask stand-ins into maskRT, composite into accumRT and
+ * the canvas); otherwise the first selected frame builds every visible material synchronously (freeze).
  */
 export function createWebGPUOutline(opts: {
   DEPTH_BIAS: number;
@@ -68,6 +83,8 @@ export function createWebGPUOutline(opts: {
   const drawing = new Vector2(1, 1);
   let width = 0;
   let height = 0;
+  let allocatedWidth = 0;
+  let allocatedHeight = 0;
 
   const sceneRT = new RenderTarget(1, 1, { type: HalfFloatType });
   sceneRT.depthTexture = new DepthTexture(1, 1, FloatType);
@@ -161,31 +178,134 @@ export function createWebGPUOutline(opts: {
     accumRT.setSize(width, height);
   }
 
-  let warmupScene: Scene | null = null;
+  /** Create the GPU textures of all three targets now (a clear allocates them), not on the first selected frame. */
+  function allocate(renderer: AnyRenderer) {
+    if (allocatedWidth === width && allocatedHeight === height) return;
+    const previous = renderer.getRenderTarget();
+    renderer.getClearColor(clearColor);
+    const previousAlpha = renderer.getClearAlpha();
+    try {
+      renderer.setClearColor(0x000000, 0);
+      for (const target of [sceneRT, maskRT, accumRT]) {
+        renderer.setRenderTarget(target);
+        renderer.clear();
+      }
+      allocatedWidth = width;
+      allocatedHeight = height;
+    } finally {
+      renderer.setClearColor(clearColor, previousAlpha);
+      renderer.setRenderTarget(previous);
+    }
+  }
+
+  /**
+   * compileAsync for `target`. The render context is taken synchronously at the start of compileAsync
+   * (the renderer is already initialised), so the previous target is restored before any frame runs.
+   */
+  function compileFor(renderer: Compiler, target: RenderTarget | null, scene: Object3D, camera: Camera) {
+    if (!renderer.compileAsync) return Promise.resolve();
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    try {
+      return renderer.compileAsync(scene, camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
+
+  /** The real scene into sceneRT, off-screen objects included (the camera may move before the first selection). */
+  function compileScene(renderer: Compiler, scene: Object3D, camera: Camera) {
+    const culled: Object3D[] = [];
+    scene.traverse((node) => {
+      if (!node.frustumCulled) return;
+      node.frustumCulled = false;
+      culled.push(node);
+    });
+    try {
+      return compileFor(renderer, sceneRT, scene, camera);
+    } finally {
+      for (const node of culled) node.frustumCulled = true;
+    }
+  }
+
+  /** Mask stand-ins (plain / skinned / morph + the scene's vertex layouts), compiled against the mask target. */
+  const maskWarmScene = new Scene();
+  maskWarmScene.name = "SilhouetteOutline.warmMask";
+  const signatureGroup = new Group();
+  signatureGroup.name = "SilhouetteOutline.warmSignatures";
+  maskWarmScene.add(signatureGroup);
+  const signatures = new Set<string>();
+
+  /**
+   * One tiny stand-in per distinct vertex layout in the scene (attribute names / item size / normalized /
+   * index: the parts of three's geometry cache key), so selection proxies hit a cached mask build.
+   */
+  function addSignatures(scene: Object3D) {
+    scene.traverse((node) => {
+      if (signatures.size >= WARM_SIGNATURE_LIMIT) return;
+      const mesh = node as Mesh;
+      if (!mesh.isMesh || (mesh as SkinnedMesh).isSkinnedMesh) return;
+      const geometry = mesh.geometry as BufferGeometry & { isInstancedBufferGeometry?: boolean };
+      if (!geometry || geometry.isInstancedBufferGeometry || Object.keys(geometry.morphAttributes).length) return;
+      const names = Object.keys(geometry.attributes).sort();
+      let key = geometry.index ? "i;" : ";";
+      for (const name of names) {
+        const attribute = geometry.attributes[name] as BufferAttribute & { isInterleavedBufferAttribute?: boolean };
+        if (attribute.isInterleavedBufferAttribute) return;
+        key += name + ":" + attribute.itemSize + ":" + (attribute.normalized ? 1 : 0) + ";";
+      }
+      if (signatures.has(key)) return;
+      signatures.add(key);
+      const standIn = new BufferGeometry();
+      for (const name of names) {
+        const attribute = geometry.attributes[name] as BufferAttribute;
+        const ArrayType = attribute.array.constructor as new (length: number) => typeof attribute.array;
+        standIn.setAttribute(name, new BufferAttribute(new ArrayType(3 * attribute.itemSize), attribute.itemSize, attribute.normalized));
+      }
+      if (geometry.index) standIn.setIndex(new BufferAttribute(new Uint16Array([0, 1, 2]), 1));
+      const warmMesh = new Mesh(standIn, maskMaterial);
+      warmMesh.frustumCulled = false;
+      signatureGroup.add(warmMesh);
+    });
+  }
 
   return {
     materials(): Material[] {
       return [maskMaterial, compositeMaterial];
     },
-    async warm(renderer: AnyRenderer, camera: Camera, root: Object3D) {
+    /**
+     * Build every pipeline the selected frame needs and allocate the targets. `root`: mask stand-ins for
+     * the skinned / morph variants (startup only). `scene`: the real scene (startup and idle re-warm).
+     */
+    async warm(renderer: AnyRenderer, camera: Camera, root: Object3D | null, scene: Object3D | null) {
       renderer.getDrawingBufferSize(drawing);
       setSize(Math.max(1, Math.floor(drawing.x)), Math.max(1, Math.floor(drawing.y)));
-      const compileAsync = (renderer as AnyRenderer & {
-        compileAsync?: (scene: Scene, camera: Camera) => Promise<unknown>;
-      }).compileAsync;
-      if (!compileAsync) return;
-      root.traverse((node) => {
-        const mesh = node as { isMesh?: boolean; material?: unknown };
-        if (mesh.isMesh) mesh.material = maskMaterial;
-      });
-      warmupScene ??= new Scene();
-      if (root.parent !== warmupScene) warmupScene.add(root);
-      if (!warmupScene.getObjectByName("SilhouetteOutline.warmupComposite")) {
-        const overlay = new Mesh(new PlaneGeometry(2, 2), compositeMaterial);
-        overlay.name = "SilhouetteOutline.warmupComposite";
-        warmupScene.add(overlay);
+      allocate(renderer);
+      const compiler = renderer as Compiler;
+      if (!compiler.compileAsync) return;
+      if (root) {
+        root.traverse((node) => {
+          const mesh = node as { isMesh?: boolean; material?: unknown };
+          if (mesh.isMesh) mesh.material = maskMaterial;
+        });
+        if (root.parent !== maskWarmScene) maskWarmScene.add(root);
       }
-      await compileAsync.call(renderer, warmupScene, camera);
+      if (scene) addSignatures(scene);
+      const jobs: Promise<unknown>[] = [
+        compileFor(compiler, maskRT, maskWarmScene, camera),
+        // Composite into accumRT (several outlines at once; same context as maskRT) ...
+        compileFor(compiler, accumRT, quad, quad.camera),
+      ];
+      // ... and onto the canvas with the same tone-mapping state render() uses for the last outline.
+      const previousToneMapping = renderer.toneMapping;
+      renderer.toneMapping = NoToneMapping;
+      try {
+        jobs.push(compileFor(compiler, null, quad, quad.camera));
+      } finally {
+        renderer.toneMapping = previousToneMapping;
+      }
+      if (scene) jobs.push(compileScene(compiler, scene, camera));
+      await Promise.all(jobs);
     },
     render(renderer: AnyRenderer, scene: Scene, camera: Camera) {
       renderer.getDrawingBufferSize(drawing);
