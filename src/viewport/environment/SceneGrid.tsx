@@ -3,6 +3,7 @@ import { Suspense, lazy } from "react";
 import type { Material, Object3D } from "three";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
+import { UNDERLAY_GRID_RENDER_ORDER, applyGridUnderlay } from "@/viewport/environment/gridUnderlay";
 
 /** 편집 격자·월드 X/Z 축의 한 변 길이 (월드 단위). 격자와 축이 같은 범위에서 끝난다. */
 export const GRID_SIZE = 5000;
@@ -18,13 +19,17 @@ const GRID_FADE_DISTANCE = 100000;
 const GRID_Y = -0.01;
 
 /**
- * The grid must not write depth: the world axis lines sit only 5 mm above it, which a 24-bit depth
- * buffer cannot separate at distance (z-fighting / flicker). Axes draw after the grid (renderOrder),
- * so without grid depth they always win, while floors and equipment still occlude both.
+ * WebGL drei Grid 설정: 불투명 큐 맨 앞에서 깊이 검사 없이 그린다 (gridUnderlay.ts).
+ * 큰 무한 격자 평면의 깊이 오차로 바닥 위에 비치지 않게 하고, 바닥·설비가 그 위를 덮는다.
  */
-const skipDepthWrite = (object: Object3D | null) => {
-  const material = (object as { material?: Material | Material[] } | null)?.material;
-  for (const item of Array.isArray(material) ? material : material ? [material] : []) item.depthWrite = false;
+const setupGrid = (object: Object3D | null) => {
+  if (!object) return;
+  object.renderOrder = UNDERLAY_GRID_RENDER_ORDER;
+  object.traverse((child) => {
+    child.renderOrder = UNDERLAY_GRID_RENDER_ORDER;
+  });
+  // 깊이 검사 없이 불투명 큐 맨 앞에서 그린다: 큰 평면의 깊이 오차로 바닥 위에 비치지 않게 (gridUnderlay.ts).
+  applyGridUnderlay((object as { material?: Material | Material[] }).material);
 };
 
 /** 편집 모드에서만 보이는 바닥 격자. 시뮬레이션 재생 중에는 숨긴다. */
@@ -52,7 +57,7 @@ export function SceneGrid() {
 
   return (
     <Grid
-      ref={skipDepthWrite}
+      ref={setupGrid}
       infiniteGrid
       followCamera
       cellSize={GRID_CELL_SIZE}

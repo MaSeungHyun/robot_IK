@@ -4,6 +4,7 @@ import { Color, DoubleSide, PlaneGeometry, Vector2, Vector3, type Mesh } from "t
 import { abs, float, fract, fwidth, length, min, mix, pow, positionLocal, uniform, vec4 } from "three/tsl";
 import { NodeMaterial } from "three/webgpu";
 import { useDeferredDispose } from "@/lib/three/useDeferredDispose";
+import { UNDERLAY_GRID_RENDER_ORDER, applyGridUnderlay } from "@/viewport/environment/gridUnderlay";
 
 /** 선 두께 (drei Grid 기본값과 같다). 칸 선은 가늘게, 구역 선은 한 픽셀 두께. */
 const CELL_THICKNESS = 0.5;
@@ -56,10 +57,10 @@ export default function InfiniteGridWebGPU({ cellSize, sectionSize, cellColor, s
     const material = new NodeMaterial();
     material.name = "SceneGrid.infinite";
     material.fragmentNode = vec4(mix(cell, section, min(float(1), g2.mul(SECTION_THICKNESS))), mix(alpha.mul(CELL_ALPHA_SCALE), alpha, g2));
-    material.transparent = true;
-    material.depthWrite = false;
     material.side = DoubleSide;
     material.fog = false;
+    // 깊이 검사 없이 불투명 큐 맨 앞에서 그린다 (gridUnderlay.ts).
+    applyGridUnderlay(material);
     return { material, cameraOffset };
   }, [cellSize, sectionSize, cellColor, sectionColor, fadeDistance]);
   useDeferredDispose(geometry);
@@ -67,7 +68,7 @@ export default function InfiniteGridWebGPU({ cellSize, sectionSize, cellColor, s
   useEffect(() => {
     const object = mesh.current;
     if (!object) return;
-    object.renderOrder = -1;
+    object.renderOrder = UNDERLAY_GRID_RENDER_ORDER;
     object.castShadow = object.receiveShadow = false;
   }, []);
 

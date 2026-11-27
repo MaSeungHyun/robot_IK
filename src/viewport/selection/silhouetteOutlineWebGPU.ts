@@ -45,6 +45,7 @@ import {
   OUTLINE_GLOW_OPACITY,
   registeredOutlines,
 } from "@/viewport/selection/SelectionOutline";
+import { renderOverlayLayer, withoutOverlayLayer } from "@/viewport/overlayLayer";
 
 /** 마스크 프리컴파일용으로 씬에서 모으는 정점 속성 레이아웃 종류의 상한. 이상한 씬에서 스탠드인이 끝없이 늘지 않게 한다. */
 const WARM_SIGNATURE_LIMIT = 64;
@@ -325,9 +326,11 @@ export function createWebGPUOutline(opts: {
       renderer.getClearColor(clearColor);
       const previousAlpha = renderer.getClearAlpha();
 
+      // Link marks/paths stay off this target: it is later AgX-tonemapped as a whole, which would
+      // mute their toneMapped={false} colours. They are drawn on the canvas after the composite.
       renderer.setRenderTarget(sceneRT);
       renderer.autoClear = true;
-      renderer.render(scene, camera);
+      withoutOverlayLayer(camera, () => renderer.render(scene, camera));
 
       const list = registeredOutlines().filter((outline) => outline.active);
       renderer.toneMapping = NoToneMapping;
@@ -364,6 +367,7 @@ export function createWebGPUOutline(opts: {
         quad.render(renderer as never);
         source = compositeFromAccum[i % 2];
       }
+      renderOverlayLayer(renderer, scene, camera);
       } finally {
         // Always hand the renderer back as found: a throw mid-pass would otherwise leave an offscreen
         // target bound and every later frame would draw off-screen (frozen canvas).

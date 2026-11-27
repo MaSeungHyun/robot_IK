@@ -7,6 +7,7 @@ import {
 } from "three";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
 import { GRID_SIZE, INFINITE_GRID_SIZE } from "./SceneGrid";
+import { UNDERLAY_AXES_RENDER_ORDER, applyGridUnderlay } from "./gridUnderlay";
 
 /** 축 선의 반 길이. WebGL은 격자(GRID_SIZE)와 같은 범위에서 끝나고, WebGPU는 무한 격자 평면(INFINITE_GRID_SIZE)과 같이 사실상 끝없이 이어진다. */
 const EXTENT = GRID_SIZE / 2;
@@ -35,7 +36,9 @@ function axisLine(color: string, x: number, z: number) {
   line.raycast = () => {};
   line.castShadow = line.receiveShadow = false;
   line.frustumCulled = false;
-  line.renderOrder = 1;
+  // 격자와 같은 이유로 깊이 검사 없이 먼저 그린다: 긴 선의 깊이 오차로 바닥 위에 점선처럼 비치지 않게.
+  applyGridUnderlay(line.material);
+  line.renderOrder = UNDERLAY_AXES_RENDER_ORDER;
   return line;
 }
 
@@ -58,7 +61,7 @@ export default function WorldAxes() {
   return (
     <>
       {lines.map((line) => (
-        <primitive key={line.uuid} object={line} renderOrder={3} />
+        <primitive key={line.uuid} object={line} renderOrder={UNDERLAY_AXES_RENDER_ORDER} />
       ))}
     </>
   );

@@ -13,6 +13,8 @@ interface ElectronAppApi {
   ready: () => Promise<void>;
   /** 윈도우 버튼 오버레이 색을 헤더와 맞춘다. 높이(테두리)는 메인이 유지한다 */
   setTitleBarOverlay?: (options: { color: string; symbolColor: string }) => Promise<void>;
+  /** 캐시를 무시하고 렌더러를 다시 불러온다 */
+  reloadIgnoringCache?: () => Promise<void>;
 }
 
 declare global {
@@ -70,6 +72,20 @@ function cssColorToHex(value: string, fallback: string) {
 }
 
 /** 헤더 토큰을 읽어 일렉트론 윈도우 버튼 색을 맞춘다. 웹에서는 아무 것도 하지 않는다. */
+/** 캐시를 건너뛰고 앱을 다시 불러온다. 일렉트론이면 메인 프로세스의 reloadIgnoringCache, 아니면 브라우저 reload */
+export function reloadAppIgnoringCache() {
+  const api = window.electronApp?.reloadIgnoringCache;
+  if (api) {
+    void api().catch((error: unknown) => {
+      console.error("Failed to reload the app:", error);
+      window.location.reload();
+    });
+    return;
+  }
+
+  window.location.reload();
+}
+
 export function syncTitleBarOverlay() {
   const api = window.electronApp?.setTitleBarOverlay;
   if (!api) return;

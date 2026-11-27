@@ -1,6 +1,7 @@
-import { useEffect, useMemo } from "react";
-import { useFrame, type ThreeEvent } from "@react-three/fiber";
-import { QuadraticBezierCurve3, Vector3 } from "three";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { QuadraticBezierCurve3, Vector3, type Group } from "three";
+import { OVERLAY_LAYER, assignOverlayLayer } from "@/viewport/overlayLayer";
 import { useShallow } from "zustand/react/shallow";
 import { selectedIds, useSceneStore } from "@/stores/useSceneStore";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
@@ -8,7 +9,17 @@ import { LINKABLE_KINDS, type SceneLink } from "@/types/links";
 import { linkOwner, mountedCarrier, resolveOwnedLink } from "@/viewport/editor/links/linkOwners";
 import type { SceneEquipment } from "@/types/layout";
 import { isSelectionClick } from "@/viewport/selection/isSelectionClick";
-import { LINK_ACTIVE_COLOR, LINK_COLOR, linkPoint } from "@/viewport/editor/links/linkPoints";
+import {
+  LINK_ACTIVE_COLOR,
+  LINK_COLOR,
+  LINK_PATH_OPACITY,
+  LINK_PATH_OPACITY_DIM,
+  LINK_PATH_OPACITY_EMPHASIZED,
+  LINK_PATH_WIDTH,
+  LINK_PATH_WIDTH_ACTIVE,
+  LINK_PATH_WIDTH_SELECTED,
+  linkPoint,
+} from "@/viewport/editor/links/linkPoints";
 import LinkMarkers from "@/viewport/editor/links/LinkMarkers";
 import { LINK_FLOW_TIME, createLinkFlowMaterial, createRibbon, setLinkFlowColor, setLinkFlowState } from "@/viewport/editor/links/linkFlow";
 
@@ -20,7 +31,8 @@ const PATH_Y = 0.05;
  */
 export default function LinkOverlay() {
   const { objects, links, settings } = useSceneStore(useShallow((s) => ({ objects: s.objects, links: s.links, settings: s.settings })));
-  const scene = useMemo(() => ({ objects, settings }), [objects, settings]);
+  // `links` is in this snapshot so mark/path state (linked set, path list) updates as soon as a link is added or removed.
+  const scene = useMemo(() => ({ objects, settings, links }), [objects, settings, links]);
   const { active, source, selectedLink } = useLinkModeStore(
     useShallow((s) => ({ active: s.active, source: s.source, selectedLink: s.selectedLink })),
   );
@@ -44,9 +56,17 @@ export default function LinkOverlay() {
   }, [links, scene, source, selected]);
   // One uniform write per frame drives every link's flowing light.
   useFrame((_, delta) => { LINK_FLOW_TIME.value = (LINK_FLOW_TIME.value + Math.min(delta, 0.1)) % 1000; });
+  const root = useRef<Group>(null);
+  const camera = useThree((state) => state.camera);
+  // Keep the camera in the overlay layer so the badges stay pickable, and restamp children
+  // (link mode toggles markers on and off) after each commit.
+  useLayoutEffect(() => {
+    camera.layers.enable(OVERLAY_LAYER);
+    assignOverlayLayer(root.current);
+  });
 
   return (
-    <group>
+    <group ref={root}>
       {links.map((link) => {
         // Links of a mounted pallet are drawn from/to its AMR; its own pickup link (AMR -> that pallet) is hidden.
         const fromId = linkOwner(link.from, scene), toId = linkOwner(link.to, scene);
@@ -72,7 +92,7 @@ export default function LinkOverlay() {
   );
 }
 
-/** `active`: the link touches a selected object; drawn in LINK_ACTIVE_COLOR (orange). */
+/** `active`: 선택 오브젝트에 닿는 경로. 주황이고 불투명하며 더 굵다. 선택된 경로는 그보다 더 굵다. */
 function LinkPath({ link, from, to, selected, dim, active }: { link: SceneLink; from: SceneEquipment; to: SceneEquipment; selected: boolean; dim: boolean; active: boolean }) {
   const points = useMemo(() => {
     const a = linkPoint(from), b = linkPoint(to);
@@ -91,18 +111,20 @@ function LinkPath({ link, from, to, selected, dim, active }: { link: SceneLink; 
     event.stopPropagation();
     useLinkModeStore.getState().selectLink(link.id);
   };
-  const ribbon = useMemo(() => createRibbon(points, 0.22), [points]);
-  const color = active ? LINK_ACTIVE_COLOR : LINK_COLOR;
+  const width = selected ? LINK_PATH_WIDTH_SELECTED : active ? LINK_PATH_WIDTH_ACTIVE : LINK_PATH_WIDTH;
+  const ribbon = useMemo(() => createRibbon(points, width), [points, width]);
+  const color = active || selected ? LINK_ACTIVE_COLOR : LINK_COLOR;
   const material = useMemo(() => createLinkFlowMaterial(LINK_COLOR), []);
   useEffect(() => setLinkFlowColor(material, color), [material, color]);
   useEffect(() => () => ribbon.geometry.dispose(), [ribbon]);
   useEffect(() => () => material.dispose(), [material]);
-  const opacity = selected ? 1 : dim ? 0.25 : 0.75;
+  const opacity = selected || active ? LINK_PATH_OPACITY_EMPHASIZED : dim ? LINK_PATH_OPACITY_DIM : LINK_PATH_OPACITY;
   useEffect(() => setLinkFlowState(material, opacity, ribbon.length, selected), [material, opacity, ribbon, selected]);
+  const arrowScale = selected ? 1.35 : active ? 1.2 : 1;
   return (
     <group>
       <mesh geometry={ribbon.geometry} material={material} renderOrder={2} frustumCulled={false} onClick={select} />
-      <mesh position={arrow.position} rotation={[Math.PI / 2, 0, -arrow.yaw]} onClick={select}>
+      <mesh position={arrow.position} rotation={[Math.PI / 2, 0, -arrow.yaw]} scale={arrowScale} onClick={select}>
         <coneGeometry args={[0.07, 0.18, 12]} />
         <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} toneMapped={false} />
       </mesh>

@@ -35,6 +35,9 @@ const READY_CHANNEL = 'simulator:renderer-ready'
 /** 렌더러가 윈도우 버튼 색을 맞출 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const OVERLAY_CHANNEL = 'simulator:set-title-bar-overlay'
 
+/** 렌더러가 캐시를 무시한 강제 새로고침을 요청할 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
+const RELOAD_CHANNEL = 'simulator:reload-ignoring-cache'
+
 /** 배포 exe 의 userData 폴더 이름 (%APPDATA% 아래). 개발용 `electron .` 과 캐시 폴더를 나눠 같은 PC 에서 함께 켜도 캐시 잠금이 충돌하지 않는다 */
 const PACKAGED_USER_DATA_DIR = 'Factory Simulator'
 
@@ -191,6 +194,15 @@ ipcMain.handle(OVERLAY_CHANNEL, (event, options) => {
     symbolColor: parseOverlayHex(options && options.symbolColor) ?? TITLE_BAR_SYMBOL_COLOR,
     height: TITLE_BAR_OVERLAY_HEIGHT,
   })
+})
+
+ipcMain.handle(RELOAD_CHANNEL, (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('Unauthorized reload request')
+  }
+  if (mainWindow.isDestroyed()) return
+
+  event.sender.reloadIgnoringCache()
 })
 
 function start() {

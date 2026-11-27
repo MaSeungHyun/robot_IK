@@ -4,7 +4,18 @@ import { Billboard, Line } from "@react-three/drei";
 import { CanvasTexture, Mesh, OrthographicCamera, SRGBColorSpace, Vector3, type Group } from "three";
 import type { EquipmentKind, SceneEquipment } from "@/types/layout";
 import { isSelectionClick } from "@/viewport/selection/isSelectionClick";
-import { LINK_ACTIVE_COLOR, LINK_COLOR, linkPoint } from "@/viewport/editor/links/linkPoints";
+import {
+  LINK_ACTIVE_COLOR,
+  LINK_COLOR,
+  LINK_MARK_DISABLED_COLOR,
+  LINK_MARK_DISABLED_OPACITY,
+  LINK_MARK_HOVER_COLOR,
+  LINK_MARK_IDLE_COLOR,
+  LINK_MARK_IDLE_OPACITY,
+  LINK_MARK_SELECTED_ICON,
+  LINK_MARK_SOLID_OPACITY,
+  linkPoint,
+} from "@/viewport/editor/links/linkPoints";
 import { pickLinkEnd } from "@/viewport/editor/links/pickLinkEnd";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
 
@@ -16,7 +27,6 @@ const SCREEN_SCALE = 0.0175;
 /** 직교 카메라에서 같은 화면 크기 (픽셀 느낌 / zoom). 원근과 달리 이 값은 바꾸지 않는다. */
 const ORTHO_SCALE = 34;
 const RENDER_ORDER = 1000;
-const NEUTRAL = "#c8d2dc";
 
 /** One white badge texture per kind (ring + abbreviation); the material colour tints it. */
 const textures = new Map<string, CanvasTexture>();
@@ -80,9 +90,18 @@ function Marker({ object, isSource, valid, picking, linked, register }: MarkerSt
   const p = linkPoint(object), height = (MARKER_HEIGHT[object.kind] ?? 1.2) + (object.elevation ?? 0);
   const disabled = picking && !valid && !isSource;
   const emphasized = isSource || (picking && valid);
-  // Linked partners stay orange even when not a valid new target (a second click there unlinks).
-  const color = linked ? LINK_ACTIVE_COLOR : disabled ? NEUTRAL : emphasized || hover ? LINK_COLOR : NEUTRAL;
-  const opacity = linked ? 1 : disabled ? 0.25 : emphasized || hover ? 1 : 0.75;
+  // 연결됨(주황) > 클릭 불가(어두운 회색) > 소스/유효 대상/호버(밝은 시안) > 대기(밝은 회색).
+  const color = linked
+    ? LINK_ACTIVE_COLOR
+    : disabled
+      ? LINK_MARK_DISABLED_COLOR
+      : emphasized || hover
+        ? hover && !isSource
+          ? LINK_MARK_HOVER_COLOR
+          : LINK_COLOR
+        : LINK_MARK_IDLE_COLOR;
+  const opacity = linked || emphasized || hover ? LINK_MARK_SOLID_OPACITY : disabled ? LINK_MARK_DISABLED_OPACITY : LINK_MARK_IDLE_OPACITY;
+  const iconColor = isSource ? LINK_MARK_SELECTED_ICON : color;
   const stem = useMemo(() => [new Vector3(p.x, 0.02, p.z), new Vector3(p.x, height, p.z)], [p.x, p.z, height]);
   useEffect(() => () => { if (hover) document.body.style.cursor = ""; }, [hover]);
   const ignore = () => {};
@@ -119,12 +138,12 @@ function Marker({ object, isSource, valid, picking, linked, register }: MarkerSt
         {(isSource || hover) && !disabled && (
           <mesh renderOrder={RENDER_ORDER} raycast={ignore}>
             <circleGeometry args={[0.46, 32]} />
-            <meshBasicMaterial color={LINK_COLOR} transparent opacity={isSource ? 0.9 : 0.25} depthWrite={false} depthTest={false} toneMapped={false} />
+            <meshBasicMaterial color={isSource ? LINK_COLOR : LINK_MARK_HOVER_COLOR} transparent opacity={isSource ? 0.9 : 0.25} depthWrite={false} depthTest={false} toneMapped={false} />
           </mesh>
         )}
         <mesh renderOrder={RENDER_ORDER + 1} raycast={ignore} scale={emphasized || hover ? 1.15 : 1}>
           <planeGeometry args={[1, 1]} />
-          <meshBasicMaterial map={badge(object.kind)} color={isSource ? "#0b1014" : color} transparent opacity={opacity} depthWrite={false} depthTest={false} toneMapped={false} />
+          <meshBasicMaterial map={badge(object.kind)} color={iconColor} transparent opacity={opacity} depthWrite={false} depthTest={false} toneMapped={false} />
         </mesh>
       </Billboard>
     </>
