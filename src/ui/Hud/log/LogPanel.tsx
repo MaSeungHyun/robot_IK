@@ -79,16 +79,29 @@ export default function LogPanel() {
           className="max-h-72 space-y-1 overflow-y-auto pr-1 font-mono text-[11px] leading-4 [scrollbar-width:thin]"
         >
           {entries.map((entry) => (
-            <li key={entry.id} className="rounded-sm bg-white/5 px-2 py-1">
-              <span className="text-text-secondary">{time(entry.at)}</span>{" "}
+            <li
+              key={entry.id}
+              title={
+                entry.detail ? `${entry.message}\n${entry.detail}` : entry.message
+              }
+              className="flex items-baseline gap-1.5 rounded-sm bg-white/5 px-2 py-1 whitespace-nowrap"
+            >
+              <span className="shrink-0 text-text-secondary">
+                {time(entry.at)}
+              </span>
               <span
-                className={cn("font-semibold", LEVEL[entry.level].className)}
+                className={cn(
+                  "shrink-0 font-semibold",
+                  LEVEL[entry.level].className,
+                )}
               >
                 {LEVEL[entry.level].label}
-              </span>{" "}
-              <span className="text-text-primary">{entry.message}</span>
+              </span>
+              <span className="min-w-0 truncate text-text-primary">
+                {entry.message}
+              </span>
               {entry.detail && (
-                <span className="block break-all text-text-secondary">
+                <span className="min-w-0 shrink-[3] truncate text-text-secondary">
                   {entry.detail}
                 </span>
               )}
