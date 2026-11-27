@@ -1,33 +1,33 @@
 import { useEffect, useState } from "react";
 import logo from "@/assets/images/logo_grapicar.png";
 
-/** 스플래시 진행률이 목표치까지 차오르는 예상 시간 (ms) */
-const SPLASH_FILL_MS = 20_000;
+/** 진행 바가 100%까지 채워지는 전환 시간 (ms). StartupOverlay 의 완료 전환과 같아야 한다 */
+const SPLASH_COMPLETE_TRANSITION_MS = 500;
 
-/** 실제 준비 완료 전까지 멈춰 있을 최대 진행률 (%) */
-const SPLASH_FILL_MAX = 95;
+type SplashProgress = {
+  percent: number;
+  done: boolean;
+};
 
-/** 진행률 갱신 간격 (ms) */
-const SPLASH_TICK_MS = 100;
-
-/** ease-out (오버슈트 없음) */
-const easeOut = (t: number) => 1 - (1 - t) ** 3;
-
-/** 일렉트론 스플래시 창(?splash=1). 기존 로딩 화면 디자인을 스플래시 크기에 맞춰 그린다 */
+/** 일렉트론 스플래시 창(?splash=1). 메인 창의 실제 로딩 진행률을 그대로 보여 준다 */
 export default function SplashScreen() {
-  const [percent, setPercent] = useState(0);
+  const [progress, setProgress] = useState<SplashProgress>({ percent: 0, done: false });
 
   useEffect(() => {
-    const start = performance.now();
+    const api = window.electronApp?.onSplashProgress;
+    if (!api) return;
 
-    const timer = window.setInterval(() => {
-      const t = Math.min(1, (performance.now() - start) / SPLASH_FILL_MS);
-
-      setPercent(Math.round(easeOut(t) * SPLASH_FILL_MAX));
-    }, SPLASH_TICK_MS);
-
-    return () => window.clearInterval(timer);
+    return api((next) => {
+      setProgress((current) => {
+        if (current.done || next.done) return { percent: 100, done: true };
+        return { percent: Math.max(current.percent, next.percent), done: false };
+      });
+    });
   }, []);
+
+  // 로딩이 끝나기 전에는 100%를 보여 주지 않는다
+  const percent = progress.done ? 100 : Math.min(99, Math.floor(progress.percent));
+  const width = progress.done ? 100 : Math.min(progress.percent, 99);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-black text-text-primary select-none">
@@ -64,7 +64,7 @@ export default function SplashScreen() {
 
       <div className="absolute inset-x-8 bottom-8">
         <div className="mb-2 flex items-end justify-between text-[11px] tracking-wide">
-          <span className="text-text-primary/90">LOADING ASSETS</span>
+          <span className="text-text-primary/90">{progress.done ? "COMPLETE" : "LOADING ASSETS"}</span>
           <span className="tabular-nums tracking-wider text-text-primary/80">{percent}%</span>
         </div>
 
@@ -77,8 +77,11 @@ export default function SplashScreen() {
           className="h-1 w-full bg-text-primary/15"
         >
           <div
-            className="h-full bg-brand-primary shadow-lg shadow-brand-primary/80 transition-[width] duration-100 ease-out"
-            style={{ width: `${percent}%` }}
+            className={`h-full bg-brand-primary shadow-lg shadow-brand-primary/80 ease-out ${progress.done ? "duration-500" : "duration-150"}`}
+            style={{
+              width: `${width}%`,
+              transitionDuration: progress.done ? `${SPLASH_COMPLETE_TRANSITION_MS}ms` : undefined,
+            }}
           />
         </div>
       </div>

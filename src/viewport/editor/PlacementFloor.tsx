@@ -10,7 +10,7 @@ import {
   FLOOR_CONFIG,
 } from "@/constants/simulatorLayout";
 import type { FloorSize } from "@/types/layout";
-import FloorRoom from "@/models/Room/FloorRoom";
+import { FloorRoom } from "@/models/Room";
 import { FACTORY_ROOM } from "@/constants/factoryRoom";
 import { isRailInOutRole, type EquipmentKind } from "@/types/layout";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";

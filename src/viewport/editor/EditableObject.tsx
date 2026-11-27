@@ -3,7 +3,7 @@ import { memo } from "react";
 import { SIMULATOR_CONFIG } from "@/constants/simulatorLayout";
 import EditableEquipment from "@/viewport/editor/EditableEquipment";
 import { useSceneStore } from "@/stores/useSceneStore";
-import RobotRange from "@/models/Robot/RobotRange";
+import { RobotRange } from "@/models/Robot";
 
 type Props = { id: string; overlapping: boolean };
 

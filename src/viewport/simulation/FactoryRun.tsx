@@ -1,23 +1,18 @@
-import type { Object3D } from "three";
-import { minimapLive } from "@/viewport/minimap/minimapBridge";
-import FloorRoom from "@/models/Room/FloorRoom";
+import { FloorRoom } from "@/models/Room";
 import { useEffect } from "react";
 import { clickBox, clickEquipment, inspectEquipment, playHover, resetCursor } from "@/viewport/selection/inspectEquipment";
-import Scanner from "@/models/Scanner/Scanner";
+import { Scanner } from "@/models/Scanner";
 import type { ThreeEvent } from "@react-three/fiber";
 import { cargoBoxId, sceneOwner } from "@/viewport/scene/sceneOwner";
 import FactoryArm from "@/viewport/simulation/FactoryArm";
 import useFactoryRuntime from "@/viewport/simulation/useFactoryRuntime";
 import type { SimulatorRunProps } from "@/viewport/simulation/types";
-import AMR from "@/models/AMR/AMR";
-import ConveyorBelt from "@/models/Conveyor/ConveyorBelt";
-import Dock from "@/models/Dock/Dock";
-import Rack from "@/models/Rack/Rack";
-import RackAsrs from "@/models/Rack/RackAsrs";
-import StackerCrane from "@/models/StackerCrane/StackerCrane";
-import Door from "@/models/Door/Door";
-import { Rail, Transfer } from "@/models/Rail/RailTransfer";
-import Forklift from "@/models/Forklift/Forklift";
+import { AMR, Forklift, VehicleCarrier } from "@/models/Vehicle";
+import { ConveyorBelt, TransferConveyor, TransferLift } from "@/models/Conveyor";
+import { Dock } from "@/models/Dock";
+import { Rack, RackAsrs } from "@/models/Rack";
+import { StackerCrane } from "@/models/StackerCrane";
+import { Door } from "@/models/Door";
 import CycleVehicleView from "@/viewport/simulation/CycleVehicleView";
 
 // Play mode: a click opens the object's Details (see clickEquipment).
@@ -59,9 +54,9 @@ export default function FactoryRun(props: SimulatorRunProps) {
       ))}
 
       {world.agents.map((agent) => (
-        <primitive key={agent.object.id} object={agent.dispatch.carrier} ref={(carrier: Object3D | null) => { if (carrier) minimapLive.set(agent.object.id, carrier); else minimapLive.delete(agent.object.id); }} {...playHover} onClick={(event: ThreeEvent<MouseEvent>) => handleEquipmentSelect(event, agent.object.id)} onDoubleClick={(event: ThreeEvent<MouseEvent>) => inspectEquipment(event, agent.object.id)}>
+        <VehicleCarrier key={agent.object.id} id={agent.object.id} carrier={agent.dispatch.carrier}>
           <AMR route={agent.dispatch} />
-        </primitive>
+        </VehicleCarrier>
       ))}
 
       {world.forkliftAgents.map((agent) => <Forklift key={agent.object.id} id={agent.object.id} controller={agent.controller} />)}
@@ -94,7 +89,7 @@ export default function FactoryRun(props: SimulatorRunProps) {
           onClick={(event) => handleEquipmentSelect(event, object.id)}
           onDoubleClick={(event) => inspectEquipment(event, object.id)}
         >
-          {object.kind === "conveyor" ? <ConveyorBelt entity={object} /> : object.kind === "scanner" ? <Scanner entity={object} inspection={world.inspection} /> : object.kind === "rack" ? (settings[object.id]?.rackType === "asrs" ? <RackAsrs id={object.id} /> : <Rack />) : object.kind === "crane" ? <StackerCrane id={object.id} /> : object.kind === "door" ? <Door id={object.id} simOpening={() => world.doorOpening(object.id)} /> : object.kind === "rail" ? <Rail /> : object.kind === "transfer" ? <Transfer view={() => world.transferView(object.id)} /> : <Dock id={object.id} />}
+          {object.kind === "conveyor" ? <ConveyorBelt entity={object} /> : object.kind === "scanner" ? <Scanner entity={object} inspection={world.inspection} /> : object.kind === "rack" ? (settings[object.id]?.rackType === "asrs" ? <RackAsrs id={object.id} /> : <Rack />) : object.kind === "crane" ? <StackerCrane id={object.id} /> : object.kind === "door" ? <Door id={object.id} simOpening={() => world.doorOpening(object.id)} /> : object.kind === "rail" ? <TransferConveyor /> : object.kind === "transfer" ? <TransferLift view={() => world.transferView(object.id)} /> : <Dock id={object.id} />}
         </group>
       ))}
     </>

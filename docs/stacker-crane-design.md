@@ -58,7 +58,7 @@
 
 - `conveyorRole = "box｜inbound｜fed｜outbound｜ship"`. 직선 벨트는 `rail_in_out.glb` 네이티브 길이(`conveyorLength`), 스플라인은 `conveyorPaths.ts`, 스냅은 `conveyorSnap.ts`, 벨트 면은 GLB 의 `conveyorbelt` **머티리얼 이름**으로 추출(`scripts/gen-model-points.mjs`).
 - 출고 벨트 대기열: `PALLET_CONVEYOR.maxPallets/palletGap/palletSpeed`.
-- **참고 선례**: `src/domain/rail/RailTransfer.ts`(`RailNetwork`) = 상태기계 + `advance(dt)` + `getAnimatedParts()` + `canAccept()/deposit()` + 훅(`RailHooks`). 모델은 `Transfer_Forklift.glb` 의 이름 있는 노드(`Transfer_Forklift_fork`, `…_fork_end_point`)를 움직인다. GLB 가 없으면 박스로 대체(`models/Rail/RailTransfer.tsx`). **크레인은 이 구조를 그대로 따른다.**
+- **참고 선례**: `src/domain/rail/RailTransfer.ts`(`RailNetwork`) = 상태기계 + `advance(dt)` + `getAnimatedParts()` + `canAccept()/deposit()` + 훅(`RailHooks`). 모델은 `Transfer_Forklift.glb` 의 이름 있는 노드(`Transfer_Forklift_fork`, `…_fork_end_point`)를 움직인다. GLB 가 없으면 박스로 대체(`models/Conveyor/TransferLift.tsx`). **크레인은 이 구조를 그대로 따른다.**
 
 ### 1.5 링크 시스템
 
@@ -478,7 +478,7 @@ StackerCrane                     ← 루트 (이름 자유, 첫 씬 노드)
   - `rig` = `CraneRig`(7장, 순수 데이터).
   - `bind` = `{ travel, carriage, fork, forkMid[] : { object, rest: Vec3 } }` — 구동 그룹의 객체와 **rest position**.
   - 폴백 계산식은 `constants/crane.ts` 의 이름 있는 상수(`CRANE_DEFAULTS`)로, 설정값/랙 높이(`RackLayout.bounds`)에서 도출.
-- `src/models/StackerCrane/StackerCrane.tsx`: `TransferModel` 패턴 — `view?: () => CraneView` 를 `useFrame` 에서 읽어 `bind.travel.object.position.z = rest.z + axes.travel`, `carriage.y`, `fork.x` (중간단은 ½) 적용. 인스턴스마다 `scene.clone(true)` 라 바인딩도 인스턴스별. GLB 가 없거나 실패하면 `cranePlaceholder` 를 쓰고, **같은 추출기**로 `rig` 를 만든다.
+- `src/models/StackerCrane/StackerCrane.tsx`: `TransferLift`(`models/Conveyor/TransferLift.tsx`) 패턴 — `view?: () => CraneView` 를 `useFrame` 에서 읽어 `bind.travel.object.position.z = rest.z + axes.travel`, `carriage.y`, `fork.x` (중간단은 ½) 적용. 인스턴스마다 `scene.clone(true)` 라 바인딩도 인스턴스별. GLB 가 없거나 실패하면 `cranePlaceholder` 를 쓰고, **같은 추출기**로 `rig` 를 만든다.
 - `src/models/Rack/RackAsrs.tsx` + `src/domain/rack/rackLayout.ts`: `extractRackLayout(root | null, settings): RackLayout`. 슬롯 이름 정규식 `^rack_?b(\d+)_?l(\d+)(?:_?d(\d+))?_?point$`(정규화 이름 기준) + 레거시(`rack_?(\d*)([lcr]?)_?point`) 매핑. 단/ bay 번호가 없으면 높이/Z 순위로 부여(기존 "by height" 규칙 재사용).
 - `src/models/Conveyor/cranePorts.ts`: `extractConveyorPorts(root | null, conveyorLength)`.
 

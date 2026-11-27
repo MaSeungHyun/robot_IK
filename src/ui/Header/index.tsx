@@ -10,11 +10,12 @@ import WalkModeButton from "@/viewport/walk/WalkModeButton";
 import logo from "@/assets/images/logo_grapicar@2x.png";
 import { cn } from "@/lib/style";
 import { isElectron } from "@/lib/isElectron";
-import { syncTitleBarOverlay } from "@/lib/appWindow";
+import { isMacAppWindow, syncTitleBarOverlay } from "@/lib/appWindow";
 import { useEffect } from "react";
 
 export default function Header() {
   const electron = isElectron();
+  const mac = electron && isMacAppWindow();
 
   useEffect(() => {
     if (electron) syncTitleBarOverlay();
@@ -26,7 +27,7 @@ export default function Header() {
       className={cn(
         "pointer-events-auto relative grid w-full shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-brand-primary/10 text-text-primary",
         electron
-          ? "electron-window-header bg-bg-primary"
+          ? cn("electron-window-header bg-bg-primary", mac && "electron-window-header-mac")
           : "h-10 px-2 max-lg:h-auto max-lg:min-h-10 max-lg:grid-cols-2 max-lg:py-2 bg-bg-primary/85 backdrop-blur-sm",
       )}
     >

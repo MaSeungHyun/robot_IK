@@ -2,38 +2,21 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group, Object3D } from "three";
 import { useGLTF } from "@/lib/three/gltfLoader";
-import { railConditionUrl, transferForkliftUrl } from "@/constants/modelAssets";
-import { RAIL_CONFIG, TRANSFER_CONFIG } from "@/constants/railTransfer";
+import { transferForkliftUrl } from "@/constants/modelAssets";
+import { TRANSFER_CONFIG } from "@/constants/railTransfer";
 import { STREAM_CONFIG } from "@/constants/simulation";
+import { useClonedGlb } from "@/models/shared/useClonedGlb";
 
-if (railConditionUrl) useGLTF.preload(railConditionUrl);
 if (transferForkliftUrl) useGLTF.preload(transferForkliftUrl);
-
-/** rail_condition.glb as authored (origin = rail centre on the floor); a plain box when the GLB is missing. */
-export function Rail() {
-  if (!railConditionUrl)
-    return (
-      <mesh position={[0, RAIL_CONFIG.point.y / 2, RAIL_CONFIG.centerZ]}>
-        <boxGeometry args={[RAIL_CONFIG.halfLength * 2, RAIL_CONFIG.point.y, RAIL_CONFIG.halfWidth * 2]} />
-        <meshStandardMaterial color="#8a8f96" />
-      </mesh>
-    );
-  return <RailModel url={railConditionUrl} />;
-}
-
-function RailModel({ url }: { url: string }) {
-  const { scene } = useGLTF(url);
-  const model = useMemo(() => scene.clone(true), [scene]);
-  return <primitive object={model} dispose={null} />;
-}
 
 export type TransferView = { down: number; entry: number; side: -1 | 1 } | null;
 
 /**
- * Transfer_Forklift.glb as authored; the fork node only moves up / down with the simulation, carrying two stoppers
- * on the rail-axis sides of the pallet: the entry one (rail side) drops while a pallet rolls on, the far one stays up.
+ * Transfer lift at a transfer-conveyor end, scene kind "transfer": Transfer_Forklift.glb as authored; the fork node only
+ * moves up / down with the simulation, carrying two stoppers on the rail-axis sides of the pallet: the entry one (rail
+ * side) drops while a pallet rolls on, the far one stays up.
  */
-export function Transfer({ view }: { view?: () => TransferView }) {
+export default function TransferLift({ view }: { view?: () => TransferView }) {
   if (!transferForkliftUrl)
     return (
       <mesh position={[-0.05, 2.1, 0.9]}>
@@ -41,12 +24,11 @@ export function Transfer({ view }: { view?: () => TransferView }) {
         <meshStandardMaterial color="#d9a400" />
       </mesh>
     );
-  return <TransferModel url={transferForkliftUrl} view={view} />;
+  return <TransferLiftModel url={transferForkliftUrl} view={view} />;
 }
 
-function TransferModel({ url, view }: { url: string; view?: () => TransferView }) {
-  const { scene } = useGLTF(url);
-  const model = useMemo(() => scene.clone(true), [scene]);
+function TransferLiftModel({ url, view }: { url: string; view?: () => TransferView }) {
+  const model = useClonedGlb(url);
   const fork = useMemo<Object3D | undefined>(() => model.getObjectByName(TRANSFER_CONFIG.forkNode), [model]);
   const base = useMemo(() => fork?.position.clone(), [fork]);
   const carriage = useRef<Group>(null);

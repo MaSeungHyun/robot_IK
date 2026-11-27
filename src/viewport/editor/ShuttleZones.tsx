@@ -5,7 +5,7 @@ import { BoxGeometry, EdgesGeometry, Plane, Raycaster, Vector3, type Group } fro
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useShuttleZoneStore } from "@/stores/useShuttleZoneStore";
 import type { ThreeEvent } from "@react-three/fiber";
-import { STOP_ROLE_COLOR } from "@/ui/Hud/equipment/details/_components/StopPointSetting";
+import { STOP_ROLE_COLOR } from "@/constants/stopPoints";
 import { STOP_POINT_PREFIX, withStopPoints } from "@/domain/layout/stopPoints";
 import { LINK_ACTIVE_COLOR } from "@/viewport/editor/links/linkPoints";
 

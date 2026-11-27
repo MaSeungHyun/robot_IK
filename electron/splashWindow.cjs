@@ -1,4 +1,5 @@
 const { BrowserWindow } = require('electron')
+const path = require('node:path')
 
 /** 스플래시 창 크기 (px, 16:9) */
 const SPLASH_SIZE = { width: 800, height: 450 }
@@ -18,6 +19,7 @@ function createSplashWindow(loadRenderer, lockNavigation) {
     backgroundColor: '#0a0b0d',
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

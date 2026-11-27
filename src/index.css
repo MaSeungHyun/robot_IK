@@ -7,6 +7,8 @@
   --titlebar-control-gap: 10px;
   /* env(titlebar-area-*) 가 없을 때 Windows 캡션 버튼 너비 */
   --titlebar-controls-fallback: 138px;
+  /* 맥 신호등 영역 너비: 왼쪽 16 + 버튼 12×3 + 간격 8×2 + 오른쪽 16. env(titlebar-area-x) 가 없을 때 로고가 겹치지 않게 비워 둔다 */
+  --titlebar-traffic-lights: 84px;
 }
 
 @theme static {
@@ -147,4 +149,10 @@
   [role="slider"]
 ) {
   -webkit-app-region: no-drag;
+}
+
+/* 맥: 왼쪽에 신호등 자리를 비우고, Windows 캡션 버튼용 오른쪽 여백은 쓰지 않는다 */
+.electron-window-header-mac {
+  padding-left: max(var(--titlebar-traffic-lights), env(titlebar-area-x, 0px));
+  padding-right: max(0.5rem, var(--titlebar-control-gap));
 }

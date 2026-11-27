@@ -3,10 +3,8 @@ import InfoTip from "@/components/InfoTip";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useShuttleZoneStore } from "@/stores/useShuttleZoneStore";
 import type { StopRole } from "@/types/layout";
+import { STOP_ROLE_COLOR, STOP_ROLE_LABEL } from "@/constants/stopPoints";
 import { STOP_POINT_INFO } from "@/ui/Hud/equipment/details/_components/settingInfo";
-
-export const STOP_ROLE_LABEL: Record<StopRole, string> = { unload: "하역 위치", service: "셔틀 교체 위치", ship: "출고 위치", stage: "출하 대기 위치", rackDrop: "Rack_m 하차 위치" };
-export const STOP_ROLE_COLOR: Record<StopRole, string> = { unload: "#f59e0b", service: "#a78bfa", ship: "#22c55e", stage: "#38bdf8", rackDrop: "#f472b6" };
 
 /** Robot/forklift/AMR stop points (replace placed docks): "<role> 지정" button (next floor click adds one) and the list. */
 export default function StopPointSetting({ id, roles }: { id: string; roles: readonly StopRole[] }) {

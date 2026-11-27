@@ -4,7 +4,7 @@ import { useModelsSettled } from "@/stores/useModelStore";
 import { useThumbnailStore } from "@/stores/useThumbnailStore";
 import { useWarmupStore } from "@/stores/useWarmupStore";
 import logo from "@/assets/images/logo_grapicar.png";
-import { revealAppWindow } from "@/lib/appWindow";
+import { reportSplashProgress, revealAppWindow } from "@/lib/appWindow";
 /** Loading stages in order: [from %, to %] of the single bar, label and the task line under it. */
 const STAGES = {
   download: {
@@ -41,6 +41,12 @@ const STAGES = {
 } as const;
 type Stage = keyof typeof STAGES;
 
+/** 완료 후 진행 바가 100%까지 채워지는 전환 시간 (ms). 아래 duration-500 과 같아야 한다 */
+const SPLASH_COMPLETE_TRANSITION_MS = 500;
+
+/** 진행 바가 100%에 도달한 뒤 메인 화면으로 넘어가기 전 유지 시간 (ms) */
+const SPLASH_COMPLETE_HOLD_MS = 400;
+
 /**
  * Full-screen startup screen: blocks the app until models are loaded, shaders are compiled and thumbnails are baked.
  * One monotonic bar weighted across the stages; phases without a measurable % creep toward their end.
@@ -67,12 +73,17 @@ export default function StartupOverlay() {
   // After loading completes: fill the bar to 100%, hold it visibly, fade out, then unmount.
   const [closing, setClosing] = useState(false);
   useEffect(() => {
+    reportSplashProgress(done ? 100 : shown, done);
+  }, [done, shown]);
+
+  useEffect(() => {
     if (!done) return;
-    // 모델 · 셰이더 · 썸네일이 끝나면 일렉트론 메인 창을 띄우고 스플래시를 닫는다
-    revealAppWindow();
-    // 500 ms = bar width transition (duration-500) + 400 ms hold at 100%.
-    const fade = setTimeout(() => setClosing(true), 900);
-    return () => clearTimeout(fade);
+    // 모델 · 셰이더 · 썸네일이 끝나면 바를 100%까지 채우고 잠시 보여 준 뒤 메인 창을 띄운다
+    const timer = window.setTimeout(() => {
+      revealAppWindow();
+      setClosing(true);
+    }, SPLASH_COMPLETE_TRANSITION_MS + SPLASH_COMPLETE_HOLD_MS);
+    return () => window.clearTimeout(timer);
   }, [done]);
 
   useEffect(() => {

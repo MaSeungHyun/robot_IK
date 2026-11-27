@@ -1,22 +1,11 @@
-import { useGLTF } from "@/lib/three/gltfLoader";
-import { useContext, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import {
-  Box3,
-  Color,
-  Group,
-  InterleavedBufferAttribute,
-  Mesh,
-  MeshStandardMaterial,
-  Vector3,
-} from "three";
+import { Color, Group, InterleavedBufferAttribute, type Vector3 } from "three";
 import { Line2, LineGeometry, LineMaterial } from "three-stdlib";
 import { AMR_PATH_LAYERS as LAYERS } from "@/constants/amrPath";
-import { amrUrl } from "@/constants/modelAssets";
-import { useInstanceModel } from "@/viewport/instancing/useInstanceModel";
-import { selectionContext } from "@react-three/postprocessing";
 
-export type AMRRoute = {
+/** Route line shared by every vehicle (AMR, forklift, AGV): world-space waypoints and the carrier following them. */
+export type VehicleRoute = {
   readonly path: readonly Vector3[];
   readonly version: number;
   /** Next waypoint index; the line is trimmed to start at the carrier. */
@@ -24,9 +13,10 @@ export type AMRRoute = {
   readonly carrier: { readonly position: Vector3 };
 };
 
+/** 경로선 바닥 위 높이 (m) */
 const ROUTE_Y = 0.025;
+/** 경로선 대시 흐름 속도 (m/s) */
 const FLOW_SPEED = 0.9;
-
 
 /**
  * Shows only the remaining route: from the carrier to the last waypoint.
@@ -34,7 +24,7 @@ const FLOW_SPEED = 0.9;
  * just moves the first vertex to the carrier (and its dash distance, so the
  * dash pattern stays fixed in world space instead of sliding).
  */
-export function AMRPath({ route }: { route: AMRRoute }) {
+export default function VehiclePath({ route }: { route: VehicleRoute }) {
   const scene = useThree((state) => state.scene);
   const size = useThree((state) => state.size);
   const { root, geometry, lines, flow } = useMemo(() => {
@@ -134,62 +124,4 @@ export function AMRPath({ route }: { route: AMRRoute }) {
     flow.dashOffset = -state.clock.elapsedTime * FLOW_SPEED;
   });
   return null;
-}
-
-export default function AMR({ route }: { route?: AMRRoute }) {
-  const { scene } = useGLTF(amrUrl);
-
-  const model = useMemo(() => {
-    const model = scene.clone(true),
-      bounds = new Box3().setFromObject(model);
-
-
-    const center = bounds.getCenter(new Vector3());
-    model.position.sub(new Vector3(center.x, bounds.min.y, center.z));
-
-    return model;
-  }, [scene]);
-
-  const select = useContext(selectionContext)?.select;
-
-  const emitters = useMemo(() => {
-    const meshes = new Set<Mesh>();
-    model.traverse((object) => {
-      if (!(object instanceof Mesh)) return;
-      const materials = Array.isArray(object.material)
-        ? object.material
-        : [object.material];
-      if (
-        materials.some(
-          (material) =>
-            material instanceof MeshStandardMaterial &&
-            material.emissiveIntensity > 0 &&
-            material.emissive.getHex() !== 0,
-        )
-      ) {
-        object.userData.excludeFromInstancing = true;
-        meshes.add(object);
-      }
-    });
-    return meshes;
-  }, [model]);
-
-  useEffect(() => {
-    if (!select) return;
-    select((previous) => [...previous, ...emitters]);
-    return () =>
-      select((previous) =>
-        previous.filter(
-          (object) => !(object instanceof Mesh && emitters.has(object)),
-        ),
-      );
-  }, [emitters, select]);
-
-  useInstanceModel(model);
-  return (
-    <>
-      <primitive object={model} />
-      {route && <AMRPath route={route} />}
-    </>
-  );
 }

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { RENDER_QUALITY, type RenderQuality } from "@/constants/viewport";
 import { createSettingsStorage } from "@/lib/storage/settingsStorage";
+import { clampSceneLight, sanitizeSceneLight, SCENE_LIGHT_DEFAULT } from "@/viewport/environment/sceneLightConfig";
 
 export type ShadowQuality = "off" | "low" | "high";
 
@@ -28,8 +29,8 @@ interface ViewportSettings {
   antialias: boolean;
   /** 새 프로젝트의 "자동 연결" 기본값. 템플릿에 값이 있으면 템플릿이 우선한다. */
   autoConnect: boolean;
-  /** Blender Scene Light처럼 앰비언트 라이트로 씬 전체를 균일하게 밝힌다. */
-  sceneLight: boolean;
+  /** Blender Scene Light처럼 앰비언트 라이트로 씬 전체를 균일하게 밝힌다. 0이면 꺼짐. */
+  sceneLight: number;
 }
 
 export type ActiveRenderer = "webgl" | "webgpu";
@@ -60,7 +61,7 @@ interface ViewportSettingsState extends ViewportSettings {
   setLoadAnimation: (enabled: boolean) => void;
   setAntialias: (enabled: boolean) => void;
   setAutoConnectDefault: (enabled: boolean) => void;
-  setSceneLight: (enabled: boolean) => void;
+  setSceneLight: (intensity: number) => void;
   /** 저장된 뷰포트 설정을 기본값으로 되돌린다. persist 가 곧바로 반영한다. */
   resetSettings: () => void;
 }
@@ -77,7 +78,7 @@ const DEFAULT_SETTINGS: ViewportSettings = {
   webgpu: false,
   antialias: true,
   autoConnect: true,
-  sceneLight: false,
+  sceneLight: SCENE_LIGHT_DEFAULT,
 };
 
 /** 설정 저장 키 (localStorage, 버전 포함). 스키마가 바뀌면 v 를 올리고 migrate 에서 옮긴다 */
@@ -107,7 +108,7 @@ function sanitize(raw: unknown): ViewportSettings {
     webgpu: typeof value.webgpu === "boolean" ? value.webgpu : DEFAULT_SETTINGS.webgpu,
     antialias: typeof value.antialias === "boolean" ? value.antialias : DEFAULT_SETTINGS.antialias,
     autoConnect: typeof value.autoConnect === "boolean" ? value.autoConnect : DEFAULT_SETTINGS.autoConnect,
-    sceneLight: typeof value.sceneLight === "boolean" ? value.sceneLight : DEFAULT_SETTINGS.sceneLight,
+    sceneLight: sanitizeSceneLight(value.sceneLight),
   };
 }
 
@@ -134,7 +135,7 @@ export const useViewportSettingsStore = create<ViewportSettingsState>()(
       setLoadAnimation: (loadAnimation) => set({ loadAnimation }),
       setAntialias: (antialias) => set({ antialias }),
       setAutoConnectDefault: (autoConnect) => set({ autoConnect }),
-      setSceneLight: (sceneLight) => set({ sceneLight }),
+      setSceneLight: (sceneLight) => set({ sceneLight: clampSceneLight(sceneLight) }),
       resetSettings: () =>
         set({
           ...DEFAULT_SETTINGS,

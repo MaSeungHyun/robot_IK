@@ -1,4 +1,5 @@
 import type { EquipmentTelemetry } from "@/types/equipment";
+import { setSimulationPowerSave } from "@/lib/appWindow";
 import { create } from "zustand";
 import { ROBOT_PICKING } from "../constants/simulation";
 import type { StreamStats } from "../types/conveyor";
@@ -96,16 +97,23 @@ export const useSimulationStore = create<SimulationState>((set) => ({
   },
   setStats: (stats) => set({ stats }),
   setRunning: (value) =>
-    set((state) => ({ running: resolve(value, state.running) })),
+    set((state) => {
+      const running = resolve(value, state.running);
+      if (running !== state.running) setSimulationPowerSave(running);
+      return { running };
+    }),
   setProgress: (progress) => set({ progress }),
   reset: () =>
-    set((state) => ({
-      run: state.run + 1,
-      running: false,
-      equipment: null,
-      stats: initialStats(),
-      progress: initialProgress(),
-      robotJointAngles: {},
-      mockTelemetry: {},
-    })),
+    set((state) => {
+      if (state.running) setSimulationPowerSave(false);
+      return {
+        run: state.run + 1,
+        running: false,
+        equipment: null,
+        stats: initialStats(),
+        progress: initialProgress(),
+        robotJointAngles: {},
+        mockTelemetry: {},
+      };
+    }),
 }));

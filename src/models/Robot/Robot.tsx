@@ -6,7 +6,7 @@ import type {
   Transfer,
   JointAngleRef,
   RobotTransferMode,
-} from "../../types/robot";
+} from "@/types/robot";
 import type { RobotController } from "@/domain/robot/RobotController";
 import { SuctionRobotController } from "@/domain/robot/SuctionRobotController";
 import { conveyorKeepOut } from "@/domain/robot/ik/keepOut";

@@ -15,7 +15,7 @@ import { buildConveyorGhost, buildModelGhost, type GhostModelKind } from "@/view
 import { useModelsSettled } from "@/stores/useModelStore";
 import { MODEL, MODEL_URLS } from "@/viewport/models/modelUrls";
 import type { ConveyorTurn } from "@/types/layout";
-import { dockWarmupModel } from "@/models/Dock/Dock";
+import { dockWarmupModel } from "@/models/Dock/dockMaterials";
 import { preloadKitMaterials, type KitMaterials } from "@/models/Room/kit/kitMaterials";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
 import { compileInBatches, initTexturesInBatches, nextFrame, whenIdle } from "@/lib/three/compileInBatches";

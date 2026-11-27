@@ -1,17 +1,16 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useGLTF } from "@/lib/three/gltfLoader";
 import type { Object3D } from "three";
 import { forkliftUrl } from "@/constants/modelAssets";
 import { FORKLIFT_MODEL } from "@/constants/modelPoints.generated";
+import { useClonedGlb } from "@/models/shared/useClonedGlb";
 
 /** GLTFLoader strips "." from node names (`Forklift.Fork` loads as `ForkliftFork`): compare alphanumerics only. */
 const key = (name: string) => name.replace(/[^a-z0-9]/gi, "").toLowerCase();
 
 /** Forklift.glb as authored (no scaling). With `fork`, the model's fork node follows that group's height. */
 export default function ForkliftModel({ fork }: { fork?: Object3D }) {
-  const { scene } = useGLTF(forkliftUrl);
-  const model = useMemo(() => scene.clone(true), [scene]);
+  const model = useClonedGlb(forkliftUrl);
   const forkNode = useRef<Object3D | null>(null);
   useEffect(() => {
     let found: Object3D | null = null;

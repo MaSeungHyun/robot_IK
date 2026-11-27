@@ -8,6 +8,11 @@ const TITLE_BAR_COLOR = "#1b1c1f";
 const TITLE_BAR_SYMBOL_COLOR = "#f0f0f0";
 
 /** electron/preload.cjs 가 노출하는 API */
+interface SplashProgress {
+  percent: number;
+  done: boolean;
+}
+
 interface ElectronAppApi {
   /** 첫 화면 준비 완료를 알린다. 메인 창이 실제로 보이면 resolve 된다 */
   ready: () => Promise<void>;
@@ -15,6 +20,14 @@ interface ElectronAppApi {
   setTitleBarOverlay?: (options: { color: string; symbolColor: string }) => Promise<void>;
   /** 캐시를 무시하고 렌더러를 다시 불러온다 */
   reloadIgnoringCache?: () => Promise<void>;
+  /** 메인 프로세스의 process.platform */
+  platform?: string;
+  /** 메인 창의 실제 로딩 진행률을 스플래시 창에 전달한다 */
+  reportSplashProgress?: (payload: SplashProgress) => void;
+  /** 스플래시 창이 메인 창의 진행률을 구독한다 */
+  onSplashProgress?: (callback: (payload: SplashProgress) => void) => () => void;
+  /** 시뮬레이션이 실행 중이면 OS가 앱을 절전하지 않게 한다 */
+  setSimulationPowerSave?: (enabled: boolean) => void;
 }
 
 declare global {
@@ -97,4 +110,28 @@ export function syncTitleBarOverlay() {
   void api({ color, symbolColor }).catch((error: unknown) => {
     console.error("Failed to sync the title bar overlay:", error);
   });
+}
+
+/** 메인 창의 실제 로딩 진행률을 스플래시에 보낸다. 끝나기 전에는 100%로 올리지 않는다 */
+export function reportSplashProgress(percent: number, done = false) {
+  const api = window.electronApp?.reportSplashProgress;
+  if (!api) return;
+
+  const value = Number(percent);
+  if (!Number.isFinite(value)) return;
+
+  api({
+    percent: done ? 100 : Math.max(0, Math.min(99, value)),
+    done,
+  });
+}
+
+/** 일렉트론 맥 앱인지. 타이틀바 신호등 여백을 나눌 때 쓴다 */
+export function isMacAppWindow() {
+  return window.electronApp?.platform === "darwin";
+}
+
+/** 시뮬레이션이 재생 중이면 OS 절전을 막는다. 웹이거나 preload가 없으면 아무 것도 하지 않는다. */
+export function setSimulationPowerSave(enabled: boolean) {
+  window.electronApp?.setSimulationPowerSave?.(enabled);
 }

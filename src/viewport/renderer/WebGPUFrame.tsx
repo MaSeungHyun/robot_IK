@@ -15,6 +15,16 @@ import { whenIdle } from "@/lib/three/compileInBatches";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useModelStore } from "@/stores/useModelStore";
 import { useWarmupStore } from "@/stores/useWarmupStore";
+import { OVERLAY_LAYER, withoutOverlayLayer } from "@/viewport/overlayLayer";
+
+/** 오버레이 합성 모듈 (three/webgpu를 쓰므로 WebGPU일 때만 늦게 불러온다). 불러오기 전에는 오버레이도 장면과 함께 그린다. */
+let overlayComposite: typeof import("@/viewport/renderer/overlayCompositeWebGPU") | null = null;
+/**
+ * 오버레이(링크 경로·마크) 덧그리기 우선순위: 장면·아웃라인(1)과 축 기즈모(2) 뒤.
+ * 기즈모 렌더가 내부 프레임버퍼를 캔버스 전체로 다시 블릿하므로, 그보다 먼저 캔버스에 그린 오버레이는 지워진다.
+ */
+const OVERLAY_PRIORITY = 3;
+let reportedOverlayError = false;
 
 /** 모델 로드·설비 배치 뒤 아웃라인용 파이프라인을 다시 프리컴파일하기까지 기다리는 시간 (ms). 연속 편집을 한 번으로 묶는다. */
 const OUTLINE_REWARM_DEBOUNCE_MS = 1200;
@@ -117,7 +127,15 @@ export default function WebGPUFrame() {
   const get = useThree((state) => state.get);
   useEffect(() => {
     void preloadWebGPUOutlines();
+    void import("@/viewport/renderer/overlayCompositeWebGPU").then((mod) => {
+      overlayComposite = mod;
+    });
   }, []);
+  // 오버레이 레이어 오브젝트도 클릭되게 (R3F 레이캐스터 기본은 레이어 0만).
+  const raycaster = useThree((state) => state.raycaster);
+  useEffect(() => {
+    raycaster.layers.enable(OVERLAY_LAYER);
+  }, [raycaster]);
   useEffect(() => (isWebGPURenderer(gl) ? trackGeometryDispose() : undefined), [gl]);
   // New objects / instanced batches need their own outline-scene-target pipelines; build them when idle
   // (debounced) instead of on the next selected frame. Startup is covered by ModelWarmup.
@@ -174,13 +192,28 @@ export default function WebGPUFrame() {
     resetDisposedGeometryUsers(scene);
     scene.traverseVisible(sanitize);
     try {
-      if (hasActiveOutlines()) renderWebGPUOutlines(gl, scene, camera);
-      else gl.render(scene, camera);
+      const draw = () => {
+        if (hasActiveOutlines()) renderWebGPUOutlines(gl, scene, camera);
+        else gl.render(scene, camera);
+      };
+      // 링크 경로·마크(오버레이 레이어)는 AgX 프레임버퍼 블릿에 섞이면 toneMapped=false가 무시되고, Linear 출력이라
+      // sRGB 인코딩도 빠져 어둡고 탁해진다. 합성 모듈이 준비되면 장면에서 빼고 OVERLAY_PRIORITY에서 따로 덧그린다.
+      if (overlayComposite) withoutOverlayLayer(camera, draw);
+      else draw();
     } catch (error) {
       // One bad draw must not kill the frame loop; log once instead of every frame.
       if (!reportedError) console.error("[WebGPU] render failed", error);
       reportedError = true;
     }
   }, 1);
+  useFrame(({ gl, scene, camera }) => {
+    if (!overlayComposite) return;
+    try {
+      overlayComposite.renderOverlayWebGPU(gl as never, scene, camera);
+    } catch (error) {
+      if (!reportedOverlayError) console.error("[WebGPU] overlay pass failed", error);
+      reportedOverlayError = true;
+    }
+  }, OVERLAY_PRIORITY);
   return null;
 }

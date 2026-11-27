@@ -1,8 +1,8 @@
 import { RadioGroup } from "radix-ui";
 import { cn } from "@/lib/style";
 
-/** 설정 패널 세그먼트 컨트롤 너비. 칸을 균등하게 나눈다. */
-const SEGMENTED_WIDTH_CLASS = "w-[198px]";
+/** 설정 패널 세그먼트·장면 조명 슬라이더 공통 너비. 칸을 균등하게 나눈다. */
+export const SEGMENTED_WIDTH_CLASS = "w-[198px]";
 
 type Props<T extends string> = {
   label: string;
