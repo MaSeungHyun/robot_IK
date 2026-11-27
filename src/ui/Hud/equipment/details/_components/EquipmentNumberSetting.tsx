@@ -11,8 +11,21 @@ import {
 import type { EquipmentSettings } from "@/types/layout";
 import { CYCLE_CONFIG } from "@/constants/cycle";
 import { deckFeedIntervalOf, stackCapacityOf } from "@/constants/emptyPallet";
+import { CRANE_DEFAULTS } from "@/constants/crane";
+import { ASRS_DEFAULTS } from "@/constants/asrsRack";
 
-type Field = "speed" | "reach" | "capacity" | "spawnInterval" | "beltSpeed" | "amrSpeed" | "stackCapacity" | "deckFeedInterval" | "robotPedestalYaw" | "outboundRatio";
+type Field = "speed" | "reach" | "capacity" | "spawnInterval" | "beltSpeed" | "amrSpeed" | "stackCapacity" | "deckFeedInterval" | "robotPedestalYaw" | "outboundRatio" | CraneNumberField;
+
+/** 크레인·AS/RS 설정: 값이 없으면 상수 기본값을 보여준다 (사양 미정 임시값). */
+const CRANE_FIELD_DEFAULTS = {
+  craneTravelSpeed: CRANE_DEFAULTS.travelSpeed, craneTravelAccel: CRANE_DEFAULTS.travelAccel,
+  craneLiftSpeed: CRANE_DEFAULTS.liftSpeed, craneLiftAccel: CRANE_DEFAULTS.liftAccel,
+  craneForkSpeed: CRANE_DEFAULTS.forkSpeed, craneForkAccel: CRANE_DEFAULTS.forkAccel,
+  craneDwellSeconds: CRANE_DEFAULTS.dwellSeconds, craneRackLines: CRANE_DEFAULTS.rackLines,
+  craneRailLength: CRANE_DEFAULTS.railLength, craneMastHeight: CRANE_DEFAULTS.mastHeight,
+  asrsBays: ASRS_DEFAULTS.bays, asrsLevels: ASRS_DEFAULTS.levels, asrsDepth: ASRS_DEFAULTS.depth,
+} as const;
+type CraneNumberField = keyof typeof CRANE_FIELD_DEFAULTS;
 import { NUMBER_INFO } from "@/ui/Hud/equipment/details/_components/settingInfo";
 
 type Props = {
@@ -38,7 +51,8 @@ function read(field: Field, config: EquipmentSettings) {
   if (field === "deckFeedInterval") return deckFeedIntervalOf(config);
   if (field === "robotPedestalYaw") return config.robotPedestalYaw ?? 0;
   if (field === "outboundRatio") return Math.round((config.outboundRatio ?? CYCLE_CONFIG.outboundRatio) * 1000) / 10;
-  return config[field];
+  if (field in CRANE_FIELD_DEFAULTS) return config[field as CraneNumberField] ?? CRANE_FIELD_DEFAULTS[field as CraneNumberField];
+  return config[field as "speed" | "reach" | "capacity"];
 }
 
 function write(field: Field, value: number, config: EquipmentSettings): Partial<EquipmentSettings> {

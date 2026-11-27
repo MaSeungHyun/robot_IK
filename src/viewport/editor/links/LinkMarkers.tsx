@@ -20,8 +20,8 @@ import { pickLinkEnd } from "@/viewport/editor/links/pickLinkEnd";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
 
 /** Marker height above the floor per kind (m): just over the equipment's top. */
-const MARKER_HEIGHT: Partial<Record<EquipmentKind, number>> = { conveyor: 1.3, robot: 2.2, pallet: 0.9, amr: 1.0, dock: 0.8, rack: 2.6, scanner: 2.4, rail: 1.4, transfer: 1.6 };
-const ABBREV: Partial<Record<EquipmentKind, string>> = { conveyor: "CV", robot: "RB", pallet: "PL", amr: "AMR", dock: "DK", rack: "RK", scanner: "SC", rail: "RL", transfer: "TF" };
+const MARKER_HEIGHT: Partial<Record<EquipmentKind, number>> = { conveyor: 1.3, robot: 2.2, pallet: 0.9, amr: 1.0, dock: 0.8, rack: 2.6, scanner: 2.4, rail: 1.4, transfer: 1.6, crane: 4 };
+const ABBREV: Partial<Record<EquipmentKind, string>> = { conveyor: "CV", robot: "RB", pallet: "PL", amr: "AMR", dock: "DK", rack: "RK", scanner: "SC", rail: "RL", transfer: "TF", crane: "CR" };
 /** 원근 카메라에서 카메라 거리(m)당 월드 크기. 화면상 크기를 일정하게 유지한다. 직교(ORTHO_SCALE)는 그대로 두고 원근만 이전 값의 절반으로 줄였다. */
 const SCREEN_SCALE = 0.0175;
 /** 직교 카메라에서 같은 화면 크기 (픽셀 느낌 / zoom). 원근과 달리 이 값은 바꾸지 않는다. */

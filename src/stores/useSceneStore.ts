@@ -2,6 +2,7 @@ import { migrateRobotArmPlace } from "@/domain/layout/placeMigration";
 import { migrateFactoryShell } from "@/domain/layout/factoryShellMigration";
 import { create } from "zustand";
 import { migrateTemplateDocks } from "@/domain/layout/dockMigration";
+import { isRailInOutRole } from "../types/layout";
 import type { EquipmentKind,EquipmentPose,SceneEquipment,EquipmentSettings,ConveyorTurn,FloorSize } from "../types/layout";
 import { DEFAULT_LAYOUT,ROBOT_REACH_MAX,SIMULATOR_CONFIG as C,EDITOR_HISTORY_LIMIT,FLOOR_CONFIG } from "../constants/simulatorLayout";
 import { useSimulationStore } from "./useSimulationStore";
@@ -33,7 +34,7 @@ export function selectedIds(state:{objects:SceneEquipment[];selected:string|null
   const ids=state.selection.includes(state.selected)?state.selection.filter(id=>id!==state.selected&&state.objects.some(o=>o.id===id)):[];
   return [...ids,state.selected];
 }
-export const EQUIPMENT_NAMES:Record<EquipmentKind,string>={robot:"로봇",pallet:"팔레트",conveyor:"컨베이어",amr:"AMR",dock:"팔레트 적치장",scanner:"스캐너",floor:"바닥/벽",rack:"랙",door:"문",rail:"팔레트 분배 레일",transfer:"트랜스퍼 리프트"};
+export const EQUIPMENT_NAMES:Record<EquipmentKind,string>={robot:"로봇",pallet:"팔레트",conveyor:"컨베이어",amr:"AMR",dock:"팔레트 적치장",scanner:"스캐너",floor:"바닥/벽",rack:"랙",door:"문",rail:"팔레트 분배 레일",transfer:"트랜스퍼 리프트",crane:"스태커 크레인"};
 
 /** Display label for the equipment kind (and amrRole / rackType), without changing JSON schema ids. */
 export function equipmentDisplayKind(kind:EquipmentKind,settings?:{amrRole?:string;rackType?:string}|null):string{
@@ -43,6 +44,7 @@ export function equipmentDisplayKind(kind:EquipmentKind,settings?:{amrRole?:stri
     return "AMR";
   }
   if(kind==="rack"&&settings?.rackType==="mobile")return "Moving Rack";
+  if(kind==="rack"&&settings?.rackType==="asrs")return "AS/RS 랙";
   if(kind==="dock")return "팔레트 적치장";
   return EQUIPMENT_NAMES[kind];
 }
@@ -52,7 +54,7 @@ export function isAutoEquipmentName(name:string,kind:EquipmentKind):boolean{
   const escaped=EQUIPMENT_NAMES[kind].replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
   if(new RegExp("^"+escaped+"\\s*\\d+$").test(name))return true;
   if(kind==="amr")return /^(AMR|AGV|Forklift|지게차|포크리프트|출하\s*AMR|셔틀(\s*AMR)?)(\s*\d+)?$/i.test(name.trim());
-  if(kind==="rack")return /^(랙|Moving\s*Rack|Rack_m|Rack\s*m)(\s*\d+)?$/i.test(name.trim());
+  if(kind==="rack")return /^(랙|Moving\s*Rack|Rack_m|Rack\s*m|AS\/RS\s*랙)(\s*\d+)?$/i.test(name.trim());
   if(kind==="dock")return /^(출고\s*구역|팔레트\s*적치장)(\s*\d+)?$/.test(name.trim());
   return false;
 }
@@ -77,7 +79,7 @@ const DOOR_DEFAULTS:Partial<EquipmentSettings>={doorWidth:DOOR_CONFIG.width,door
 /** Robot reach edits above the arm's max are clamped to ROBOT_REACH_MAX. */
 const clampReach=(values:Partial<EquipmentSettings>)=>values.reach!==undefined&&values.reach>ROBOT_REACH_MAX?{...values,reach:ROBOT_REACH_MAX}:values;
 // Inbound/outbound/ship conveyors without an explicit beltSpeed/speed (templates 04/05) run at DEFAULT_BELT_SPEED (1 m/s); robot pick belts keep the legacy 0.25 m/s.
-export const settingsFor=(kind:EquipmentKind,values?:Partial<EquipmentSettings>|null):EquipmentSettings=>migrateSettings(kind,{...settings(),...(kind==="door"?DOOR_DEFAULTS:{}),...(kind==="conveyor"&&(values?.conveyorRole==="inbound"||values?.conveyorRole==="outbound"||values?.conveyorRole==="ship")&&values?.beltSpeed===undefined&&values?.speed===undefined?{beltSpeed:DEFAULT_BELT_SPEED}:{}),...values});
+export const settingsFor=(kind:EquipmentKind,values?:Partial<EquipmentSettings>|null):EquipmentSettings=>migrateSettings(kind,{...settings(),...(kind==="door"?DOOR_DEFAULTS:{}),...(kind==="conveyor"&&isRailInOutRole(values?.conveyorRole)&&values?.beltSpeed===undefined&&values?.speed===undefined?{beltSpeed:DEFAULT_BELT_SPEED}:{}),...values});
 /** Doors snap flush to a nearby wall plane (see snapDoorToWall). */
 const snapDoor=(object:SceneEquipment,config:EquipmentSettings|undefined,objects:SceneEquipment[]):SceneEquipment=>object.kind==="door"?{...object,...snapDoorToWall(object,config?.doorWidth??DOOR_CONFIG.width,objects)}:object;
 /** Pallets mounted on any of `amrIds` (they belong to the AMR: deleted / copied with it). */
@@ -205,7 +207,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       if(kind==="floor")initial.floor=normalizeFloor(pose.floor)??{width:1,depth:1,wallHeight:0};
       const config=settingsFor(kind,{...placementDefaults(kind,state.pending===kind?state.pendingPreset:null),...(state.pending===kind?state.pendingPreset:null)});
       // 입하/출하 conveyors are rail_in_out.glb at its native length (ConveyorBelt renders it only with conveyorLength).
-      if(kind==="conveyor"&&!initial.conveyorLength&&(config.conveyorRole==="inbound"||config.conveyorRole==="outbound"||config.conveyorRole==="ship"))initial.conveyorLength=RAIL_IN_OUT_LENGTH;
+      if(kind==="conveyor"&&!initial.conveyorLength&&isRailInOutRole(config.conveyorRole))initial.conveyorLength=RAIL_IN_OUT_LENGTH;
       let object=kind==="conveyor"||kind==="scanner"?snapLine(initial,state.objects):kind==="door"?snapDoor(initial,config,state.objects):snapFloor(initial);
       // [pedestal] a robot added over robot_base / robot_arm_place sits on its top face (base: XZ centre).
       if(kind==="robot"&&pose.elevation===undefined){const m=robotMountAt(object.x,object.z,true);object={...object,x:m.x,z:m.z,...(m.elevation?{elevation:m.elevation}:{})};}

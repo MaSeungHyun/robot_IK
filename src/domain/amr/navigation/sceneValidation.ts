@@ -32,8 +32,8 @@ export function validateScene(
     const amr = byId.get(link.from), belt = byId.get(link.to);
     if (amr?.kind === "amr" && settings[amr.id]?.amrRole !== "ship")
       errors.push(`${amr.name}: 출하 연결은 출하 AMR만 할 수 있습니다.`);
-    if (belt?.kind === "conveyor" && settings[belt.id]?.conveyorRole !== "outbound")
-      errors.push(`${belt?.name ?? "컨베이어"}: 출하 연결은 출하 컨베이어만 받을 수 있습니다.`);
+    if (belt?.kind === "conveyor" && settings[belt.id]?.conveyorRole !== "outbound" && settings[belt.id]?.conveyorRole !== "craneIn")
+      errors.push(`${belt?.name ?? "컨베이어"}: 출하 연결은 출하 컨베이어(또는 크레인 입고 컨베이어)만 받을 수 있습니다.`);
   }
 
   // Boxes on a pallet need a depalletizing robot: pallet-inbound lines without one cannot unload.

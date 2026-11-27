@@ -21,6 +21,9 @@ import { PALLET_CONVEYOR } from "@/constants/palletConveyor";
 import { CONVEYOR_LAYOUT } from "@/constants/conveyorLayoutConfig";
 import { AMR_DECK, CYCLE_ACCENT } from "@/constants/cycle";
 import { createAgvModel, createRackMobileModel } from "@/lib/three/cycleModels";
+import { createPlaceholderAsrsRack, createPlaceholderCrane } from "@/lib/three/craneModels";
+import { defaultCraneRig } from "@/domain/crane/craneRig";
+import { asrsGridSlots, asrsParams } from "@/domain/rack/asrsLayout";
 import { nextFrame, whenIdle } from "@/lib/three/compileInBatches";
 
 const WIDTH = 192, HEIGHT = 144;
@@ -92,6 +95,9 @@ export default function ThumbnailBaker() {
     // Pallet-cycle assets: procedural AGV / Rack_m, and the shuttle AMR shown with a pallet on its AMR_point seat.
     build("agv", undefined, () => createAgvModel().root);
     build("rack-mobile", undefined, () => createRackMobileModel());
+    // 임시 모델 (StackerCrane.glb / Rack_AS.glb 가 없을 때의 플레이스홀더).
+    build("crane", undefined, () => createPlaceholderCrane(defaultCraneRig(undefined)));
+    build("rack-asrs", undefined, () => createPlaceholderAsrsRack(asrsGridSlots(asrsParams(undefined))));
     build("shuttle", amr, () => {
       const group = new Group(), body = amr!.clone(true), bounds = new Box3().setFromObject(body);
       const center = bounds.getCenter(new Vector3());

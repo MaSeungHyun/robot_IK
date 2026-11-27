@@ -2,9 +2,10 @@ import type { ConveyorPathId } from "@/domain/conveyor/conveyorPaths";
 import type { EquipmentMetadata } from "@/types/equipment";
 
 /** "rail" = rail_condition.glb (팔레트 분배 레일), "transfer" = Transfer_Forklift.glb (레일 끝 팔레트 승강기). */
-export type EquipmentKind="robot"|"pallet"|"conveyor"|"amr"|"dock"|"scanner"|"floor"|"rack"|"door"|"rail"|"transfer";
+/** "crane" = 스태커 크레인 (AS/RS 통로를 주행하며 팔레트를 입·출고, docs/stacker-crane-design.md). */
+export type EquipmentKind="robot"|"pallet"|"conveyor"|"amr"|"dock"|"scanner"|"floor"|"rack"|"door"|"rail"|"transfer"|"crane";
 export type EquipmentPose={x:number;z:number;yaw:number};
-export type FactoryLayout=Record<Exclude<EquipmentKind,"scanner"|"floor"|"rack"|"door"|"rail"|"transfer">,EquipmentPose>;
+export type FactoryLayout=Record<Exclude<EquipmentKind,"scanner"|"floor"|"rack"|"door"|"rail"|"transfer"|"crane">,EquipmentPose>;
 /** Floor/wall room: integer grid cells, centered on the object pose; wallHeight 0 = floor only. */
 export type FloorSize={width:number;depth:number;wallHeight:number;/** false: no generated roof (e.g. the template draws its own glb roof). */roof?:boolean;/** true: the template's glb shell (factory.glb "Enviroment") draws the walls and floor; the room keeps only an invisible floor-click plane. */glbShell?:boolean};
 export type ConveyorTurn="straight"|"left"|"right";
@@ -71,12 +72,22 @@ export type EquipmentSettings={outboundRatio?:number;speed:number;reach:number;c
   /** Conveyor only: seconds between boxes in that self-unload (default 1.6). */
   deckFeedInterval?:number;
   /** Rack only: "mobile" = Rack_m (2 levels, carried by an AGV); default fixed Rack.glb. */
-  rackType?:"fixed"|"mobile";
+  rackType?:"fixed"|"mobile"|"asrs";
+  /** AS/RS 랙 전용 (GLB 에 슬롯 empty 가 없을 때 쓰는 격자, constants/asrsRack.ts): bay 수(Z 방향), 단 수(Y 방향), 깊이(1 = 1-deep, 2 = 2-deep). */
+  asrsBays?:number;asrsLevels?:number;asrsDepth?:1|2;
+  /** 크레인 전용: 주행 속도·가속 (m/s, m/s²), 승강 속도·가속, 포크 속도·가속, 집기/놓기 정착 시간(s). 비어 있으면 CRANE_DEFAULTS. */
+  craneTravelSpeed?:number;craneTravelAccel?:number;craneLiftSpeed?:number;craneLiftAccel?:number;craneForkSpeed?:number;craneForkAccel?:number;craneDwellSeconds?:number;
+  /** 크레인 전용: "single" = 입고 또는 출고 1건씩, "dual" = 입고 직후 곧바로 출고 (복귀 생략). 기본 dual. */
+  craneCycleMode?:"single"|"dual";
+  /** 크레인 전용: 통로 하나에 마주 보는 랙 줄 수 (1 또는 2, 기본 2 — 미확정). */
+  craneRackLines?:1|2;
+  /** 크레인 전용: 모델 노드가 없을 때 쓰는 레일 길이(m)와 마스트 높이(m) (GLB 가 있으면 GLB 값이 우선). */
+  craneRailLength?:number;craneMastHeight?:number;
   /** Fixed rack only: what its slots receive. "pallet" (default): a loaded pallet is put in by a forklift / AMR; "boxes": loose boxes only (on the shelf or onto a pallet already in the slot), no pallet-in; "both". */
   rackStorage?:RackStorageMode;
   /** Fixed rack only: "off" = 적재 사용 안 함 (no forklift / AMR stores into it; stored pallets can still be retrieved). Default "on". */
   rackStore?:"on"|"off";
-  /** Fixed rack only: slot contents at simulation start (index into RACK_CONFIG.slots); boxes use the pallet stacking layout. */
+  /** Fixed rack only: slot contents at simulation start (index into the rack's slots, domain/rack/rackLayout.ts slotsOf); boxes use the pallet stacking layout. */
   rackContents?:RackSlotContent[];
   /** Pallet only: id of the AMR it is mounted on (editor snap; the pallet rides on that shuttle AMR). */
   mountedOn?:string;
@@ -111,7 +122,10 @@ export type EquipmentSettings={outboundRatio?:number;speed:number;reach:number;c
   robotPedestal?:"none"|"base"|"place";
   /** Pedestal turn relative to the robot yaw, degrees (absent = 0: turns with the robot). Visual + pallet footprint only. */
   robotPedestalYaw?:number};
-export type ConveyorRole="box"|"inbound"|"fed"|"outbound"|"ship";
+/** "craneIn" = 크레인 입고 컨베이어 (AMR 이 시작에 팔레트를 넣고 끝에서 크레인이 집음), "craneOut" = 크레인 출고 컨베이어 (크레인이 시작에 내려놓고 끝에서 AMR 이 받음). */
+export type ConveyorRole="box"|"inbound"|"fed"|"outbound"|"ship"|"craneIn"|"craneOut";
+/** Roles drawn with rail_in_out.glb at its native length (입하/출하, 크레인 입출고 컨베이어). */
+export const isRailInOutRole=(role?:ConveyorRole)=>role==="inbound"||role==="outbound"||role==="ship"||role==="craneIn"||role==="craneOut";
 
 /** Forklift role, including the legacy "rack" value saved by older scenes. */
 export const isForkliftRole = (role: string | undefined) => role === "forklift" || role === "rack";

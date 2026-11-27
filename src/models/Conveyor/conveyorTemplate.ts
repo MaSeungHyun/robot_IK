@@ -33,7 +33,7 @@ type ArrowKind = keyof typeof CONVEYOR_ARROW_COLORS;
 const arrowMaterials = Object.fromEntries(
   Object.entries(CONVEYOR_ARROW_COLORS).map(([kind, color]) => [kind, new MeshStandardMaterial({ color, roughness: 0.8 })]),
 ) as Record<ArrowKind, MeshStandardMaterial>;
-const arrowKind = (role: ConveyorRole): ArrowKind => (shipsOut(role) ? "outbound" : role === "inbound" ? "inbound" : "normal");
+const arrowKind = (role: ConveyorRole): ArrowKind => (shipsOut(role) ? "outbound" : (role === "inbound" || role === "craneOut") ? "inbound" : "normal");
 /** Flat chevron pointing along +z (belt flow), `size` m wide. */
 function chevron(size: number) {
   const shape = new Shape(), w = size / 2, t = size * 0.22;
@@ -49,7 +49,8 @@ function chevron(size: number) {
   geometry.rotateX(Math.PI / 2);
   return geometry;
 }
-function shipsOut(role: ConveyorRole) { return role === "outbound" || role === "ship"; }
+/** craneIn (AMR 이 시작점에 올려 크레인 쪽으로 보냄) 은 출하와 같은 흐름·표시, craneOut 은 입하와 같은 표시. */
+function shipsOut(role: ConveyorRole) { return role === "outbound" || role === "ship" || role === "craneIn"; }
 const arrowGeometry = chevron(C.beltWidth * 0.55);
 const arrowTemplates = new Map<string, Group>();
 /**
@@ -98,7 +99,7 @@ export function flowArrows(length: number, top: number, role: ConveyorRole, at: 
 /** Outbound (출하) belt markings on a straight rail.glb (the rail itself is untouched): red side stripes and the AMR transfer pad. */
 function roleAccents(role: ConveyorRole, template: Group) {
   const half = C.length / 2, top = C.height + 0.008;
-  if (role !== "outbound") return;
+  if (role !== "outbound" && role !== "craneIn") return;
   for (const side of [-1, 1]) {
     const stripe = new Mesh(new BoxGeometry(0.06, 0.02, C.length * 0.96), accentMaterial);
     stripe.position.set(side * (C.width / 2 - 0.03), top, 0);
@@ -223,7 +224,7 @@ function ribbon(turn: ConveyorTurn, width: number, depth: number) {
 }
 /** Immutable shared geometry/materials: clones only retain independent transforms. */
 export function conveyorTemplate(turn: ConveyorTurn = "straight", rail?: Object3D, role: ConveyorRole = "box") {
-  const accented = turn === "straight" && role === "outbound";
+  const accented = turn === "straight" && (role === "outbound" || role === "craneIn");
   const key = `${turn === "straight" && rail ? "rail" : rail ? `${turn}:rail` : turn}${accented ? `:${role}` : ""}`;
   let template = templates.get(key);
   if (template) return template;

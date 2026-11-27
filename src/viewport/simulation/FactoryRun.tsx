@@ -13,6 +13,8 @@ import AMR from "@/models/AMR/AMR";
 import ConveyorBelt from "@/models/Conveyor/ConveyorBelt";
 import Dock from "@/models/Dock/Dock";
 import Rack from "@/models/Rack/Rack";
+import RackAsrs from "@/models/Rack/RackAsrs";
+import StackerCrane from "@/models/StackerCrane/StackerCrane";
 import Door from "@/models/Door/Door";
 import { Rail, Transfer } from "@/models/Rail/RailTransfer";
 import Forklift from "@/models/Forklift/Forklift";
@@ -39,7 +41,7 @@ export default function FactoryRun(props: SimulatorRunProps) {
   useEffect(() => resetCursor, []);
   // Rack_m is owned by the pallet cycle (drawn below with its own id), never as a Rack.glb static rack.
   const cycleRacks = new Set(world.cycle?.rackViews.map((view) => view.id) ?? []);
-  const staticObjects = objects.filter((object) => object.kind === "conveyor" || object.kind === "dock" || (object.kind === "rack" && !cycleRacks.has(object.id)) || object.kind === "scanner" || object.kind === "floor" || object.kind === "door" || object.kind === "rail" || object.kind === "transfer");
+  const staticObjects = objects.filter((object) => object.kind === "conveyor" || object.kind === "dock" || (object.kind === "rack" && !cycleRacks.has(object.id)) || object.kind === "scanner" || object.kind === "floor" || object.kind === "door" || object.kind === "rail" || object.kind === "transfer" || object.kind === "crane");
 
   return (
     <>
@@ -85,14 +87,14 @@ export default function FactoryRun(props: SimulatorRunProps) {
         <group
           key={object.id}
           // Racks, docks and conveyors never move while running (scanners and doors animate, so they stay dynamic).
-          userData={{ sceneId: object.id, instanceStatic: object.kind !== "scanner" && object.kind !== "door" && object.kind !== "transfer" }}
+          userData={{ sceneId: object.id, instanceStatic: object.kind !== "scanner" && object.kind !== "door" && object.kind !== "transfer" && object.kind !== "crane" }}
           position={[object.x, 0, object.z]}
           rotation={[0, object.yaw, 0]}
           {...playHover}
           onClick={(event) => handleEquipmentSelect(event, object.id)}
           onDoubleClick={(event) => inspectEquipment(event, object.id)}
         >
-          {object.kind === "conveyor" ? <ConveyorBelt entity={object} /> : object.kind === "scanner" ? <Scanner entity={object} inspection={world.inspection} /> : object.kind === "rack" ? <Rack /> : object.kind === "door" ? <Door id={object.id} simOpening={() => world.doorOpening(object.id)} /> : object.kind === "rail" ? <Rail /> : object.kind === "transfer" ? <Transfer view={() => world.transferView(object.id)} /> : <Dock id={object.id} />}
+          {object.kind === "conveyor" ? <ConveyorBelt entity={object} /> : object.kind === "scanner" ? <Scanner entity={object} inspection={world.inspection} /> : object.kind === "rack" ? (settings[object.id]?.rackType === "asrs" ? <RackAsrs id={object.id} /> : <Rack />) : object.kind === "crane" ? <StackerCrane id={object.id} /> : object.kind === "door" ? <Door id={object.id} simOpening={() => world.doorOpening(object.id)} /> : object.kind === "rail" ? <Rail /> : object.kind === "transfer" ? <Transfer view={() => world.transferView(object.id)} /> : <Dock id={object.id} />}
         </group>
       ))}
     </>

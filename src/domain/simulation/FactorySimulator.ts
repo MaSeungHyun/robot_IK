@@ -19,6 +19,7 @@ import { BOX_SIZES, STREAM_CONFIG, ROBOT_PICKING, PALLET_STACKING, CONVEYOR_STOP
 import { DEFAULT_LAYOUT, AMR_TRAFFIC, AMR_BATTERY, SIMULATOR_CONFIG } from "@/constants/simulatorLayout";
 import { createUnitBox } from "@/lib/three/modelNormalization";
 import { amrSpeedFactor, autoSpawns, beltSpeedOf, spawnIntervalOf } from "@/domain/simulation/equipmentSpeeds";
+import { slotsOf } from "@/domain/rack/rackLayout";
 import { RACK_CONFIG, rackApproachPoint, rackFacePoint, rackHeading, rackSlotPoint, rackSlotSides, rackStandoff } from "@/constants/rack";
 import { LinkIndex, type SceneLink } from "@/types/links";
 import { TransportQueue } from "@/domain/amr/TransportQueue";
@@ -535,11 +536,15 @@ export class FactorySimulator {
     this.dockInside.clear();
     this.lastGoal.clear();
     this.dockTransits = { amr: 0, forklift: 0 };
-    this.racks = objects.filter((o) => o.kind === "rack" && !owned?.has(o.id));
-    for (const rack of this.racks)
-      this.rackStored.set(rack.id, RACK_CONFIG.slots.map(() => false));
-    for (const rack of this.racks) this.rackPallets.set(rack.id, RACK_CONFIG.slots.map(() => undefined));
-    for (const rack of this.racks) this.rackGroups.set(rack.id, RACK_CONFIG.slots.map(() => undefined));
+    // AS/RS 랙은 크레인만 접근한다: 지게차·AMR 랙 흐름(this.racks)에서 제외 (크레인 시뮬은 후속 단계).
+    this.racks = objects.filter((o) => o.kind === "rack" && !owned?.has(o.id) && this.settings()[o.id]?.rackType !== "asrs");
+    for (const rack of this.racks) {
+      // 슬롯 수는 랙마다 다르다 (slotsOf): 고정 랙은 Rack.glb 슬롯 그대로.
+      const count = this.slotDefs(rack).length;
+      this.rackStored.set(rack.id, Array.from({ length: count }, () => false));
+      this.rackPallets.set(rack.id, Array.from({ length: count }, () => undefined));
+      this.rackGroups.set(rack.id, Array.from({ length: count }, () => undefined));
+    }
     this.rackLayout = {
       robot: this.robots[0]?.object ?? FAR_POSE,
       conveyor: this.belts[0]?.object ?? FAR_POSE,
@@ -1411,7 +1416,8 @@ export class FactorySimulator {
           if ((accept && !accept(rack)) || !this.acceptsPallets(rack)) continue;
           if (forklift && !this.forkliftServes(forklift.id, rack.id)) continue;
           const stored = this.rackStored.get(rack.id)!;
-          const slots = RACK_CONFIG.slots.map((_, i) => i).sort((a, b) => RACK_CONFIG.slots[a].y - RACK_CONFIG.slots[b].y);
+          const defs = this.slotDefs(rack);
+          const slots = defs.map((_, i) => i).sort((a, b) => defs[a].y - defs[b].y);
           const open = slots.filter((s) => !stored[s] && !booked.has(`${rack.id}:${s}`) && !this.slotBookings.has(`${rack.id}:${s}`));
           if (!open.length) continue;
           const slot = random ? open[Math.min(open.length - 1, Math.floor(random() * open.length))] : open[0];
@@ -1538,7 +1544,7 @@ export class FactorySimulator {
   /** Forklift route length from `from` to the nearer side of a rack slot (racks have no front / back); Infinity if unreachable. */
   private rackRouteLength(from: Vector3, rack: SceneEquipment, slot: number, loaded: boolean) {
     let best = Infinity;
-    for (const side of rackSlotSides(rack, Math.max(0, slot))) {
+    for (const side of rackSlotSides(rack, Math.max(0, slot), this.slotDefs(rack))) {
       const route = this.forkliftRoute(from, forkliftStop(side.point, side.heading, FORKLIFT_CONFIG.forkLength), loaded);
       if (route) best = Math.min(best, routeLength(from, route));
     }
@@ -1547,13 +1553,14 @@ export class FactorySimulator {
   /** Initial slot contents (settings.rackContents): static stored pallets / loose boxes, stacked with the pallet stacking layout. */
   private seedRackContents(rack: SceneEquipment) {
     const contents = this.settings()[rack.id]?.rackContents ?? [];
-    const kinds = RACK_CONFIG.slots.map(() => undefined as "pallet" | "palletBoxes" | "boxes" | undefined);
+    const defs = this.slotDefs(rack);
+    const kinds = defs.map(() => undefined as "pallet" | "palletBoxes" | "boxes" | undefined);
     this.rackContent.set(rack.id, kinds);
     const size = new Vector3(STREAM_CONFIG.palletWidth, STREAM_CONFIG.palletHeight, STREAM_CONFIG.palletDepth);
     const max = planStack(1, size, BOX_SIZES[0], 0).capacity * PALLET_STACKING.layers;
     for (const content of contents) {
       const slot = content.slot;
-      if (!RACK_CONFIG.slots[slot] || this.rackStored.get(rack.id)![slot]) continue;
+      if (!defs[slot] || this.rackStored.get(rack.id)![slot]) continue;
       const total = Math.max(0, Math.min(max, Math.round(content.boxes)));
       if (!content.pallet && !total) continue;
       const group = new Group();
@@ -1570,7 +1577,7 @@ export class FactorySimulator {
         group.add(node);
         return node;
       }) : [];
-      group.position.copy(rackSlotPoint(rack, slot));
+      group.position.copy(rackSlotPoint(rack, slot, defs));
       group.rotation.set(0, rack.yaw, 0);
       group.userData.instanceStatic = true;
       this.root.add(group);
@@ -1578,9 +1585,13 @@ export class FactorySimulator {
       for (const box of boxes) this.render(box);
       this.rackStored.get(rack.id)![slot] = true;
       kinds[slot] = !content.pallet ? "boxes" : total ? "palletBoxes" : "pallet";
-      this.rackPallets.get(rack.id)![slot] = { id: `${rack.name}-${RACK_CONFIG.slots[slot].name}`, grade: "normal", boxes: total, storedAt: 0 };
+      this.rackPallets.get(rack.id)![slot] = { id: `${rack.name}-${defs[slot].name}`, grade: "normal", boxes: total, storedAt: 0 };
       this.rackGroups.get(rack.id)![slot] = { group, boxes };
     }
+  }
+  /** 이 랙의 슬롯 목록 (랙 인스턴스별, domain/rack/rackLayout.ts). */
+  private slotDefs(rack: { id: string }) {
+    return slotsOf(rack, this.settings());
   }
   /** First PalletPoint that is neither filled nor booked by a delivery in progress. */
   private freeSlot(rack: SceneEquipment) {
@@ -2696,7 +2707,7 @@ export class FactorySimulator {
       const slot = destination.kind === "rack" ? this.freeSlot(destination) : undefined;
       // With forklifts the AMR only brings the pallet to the rack's floor hand-off point.
       const handoff = slot !== undefined && this.forkliftAgents.length > 0;
-      const approach = slot === undefined ? null : handoff ? this.handoffPoint(destination) : rackApproachPoint(destination, slot);
+      const approach = slot === undefined ? null : handoff ? this.handoffPoint(destination) : rackApproachPoint(destination, slot, this.slotDefs(destination));
       const dock = destination.kind === "conveyor"
         ? { ...destination, ...this.outboundPose(destination) }
         : approach
@@ -2740,7 +2751,7 @@ export class FactorySimulator {
       routes = { pickup, dispatch: outbound, returning, feed: { heading: axisHeading(pathHeading(pickup)) } };
       if (slot !== undefined && !handoff)
         routes.store = {
-          slot: rackSlotPoint(destination, slot),
+          slot: rackSlotPoint(destination, slot, this.slotDefs(destination)),
           // Face into the rack: its loading face looks along local +X.
           heading: rackHeading(destination),
         };
@@ -2862,7 +2873,7 @@ export class FactorySimulator {
           shipment.stored = true;
           log("info", `팔레트 ${shipment.palletId ?? "-"} ${dock.name} 인계 지점에 내려놓음 · 지게차 적재 대기`, agent.object.name);
         } else if (shipment.slot !== undefined) {
-          group.position.copy(rackSlotPoint(dock, shipment.slot));
+          group.position.copy(rackSlotPoint(dock, shipment.slot, this.slotDefs(dock)));
           this.rackStored.get(dock.id)![shipment.slot] = true;
           // Stored for the rest of the run: its instances (pallet + boxes) skip per-frame updates.
           group.userData.instanceStatic = true;
@@ -3761,8 +3772,10 @@ export class FactorySimulator {
     );
   }
   private handoffPoint(rack: SceneEquipment) {
-    const { x } = RACK_CONFIG.slots[HANDOFF_SLOT];
-    return rackFacePoint(rack, HANDOFF_SLOT, RACK_CONFIG.front - x + rackStandoff(HANDOFF_EXTRA));
+    // HANDOFF_SLOT 은 고정 랙(Rack.glb) 기준 번호: 지게차 인계는 고정 랙에서만 쓴다.
+    const slots = this.slotDefs(rack);
+    const { x } = slots[HANDOFF_SLOT];
+    return rackFacePoint(rack, HANDOFF_SLOT, RACK_CONFIG.front - x + rackStandoff(HANDOFF_EXTRA), slots);
   }
   /**
    * Both ways into a slot: the front (+X loading face) and the mirrored standoff on the back with the
@@ -3770,7 +3783,7 @@ export class FactorySimulator {
    */
   private slotTargets(rack: SceneEquipment, slot: number, group: number = this.nextTargetGroup()): ForkliftTarget[] {
     // Both sides share `group`: the forklift takes the one with the cheaper route (racks have no front / back).
-    return rackSlotSides(rack, slot).map(({ point, heading }) => ({
+    return rackSlotSides(rack, slot, this.slotDefs(rack)).map(({ point, heading }) => ({
       rackId: rack.id,
       slot,
       slotPoint: point,
@@ -3832,7 +3845,7 @@ export class FactorySimulator {
     payload.parent?.updateWorldMatrix(true, false);
     this.root.updateWorldMatrix(true, false);
     this.root.attach(payload);
-    payload.position.copy(rackSlotPoint(rack, target.slot));
+    payload.position.copy(rackSlotPoint(rack, target.slot, this.slotDefs(rack)));
     const yaw = new Euler().setFromQuaternion(payload.quaternion, "YXZ").y;
     payload.rotation.set(0, rack.yaw + (Math.PI / 2) * Math.round((yaw - rack.yaw) / (Math.PI / 2)), 0);
     this.rackStored.get(rack.id)![target.slot] = true;
@@ -3852,7 +3865,7 @@ export class FactorySimulator {
     const groups = this.rackGroups.get(rack.id);
     if (groups) groups[target.slot] = { group: payload, boxes: handoff.boxes };
     this.forkliftStored++;
-    log("info", `지게차가 팔레트 ${handoff.palletId ?? "-"} ${rack.name} ${RACK_CONFIG.slots[target.slot]?.name ?? target.slot} 칸에 적재`);
+    log("info", `지게차가 팔레트 ${handoff.palletId ?? "-"} ${rack.name} ${this.slotDefs(rack)[target.slot]?.name ?? target.slot} 칸에 적재`);
   }
   /** Frees the slot and hands its pallet (with boxes) to the forklift as a dynamic object. */
   private takeFromRack(rack: SceneEquipment, slot: number) {

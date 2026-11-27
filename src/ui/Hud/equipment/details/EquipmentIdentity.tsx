@@ -32,6 +32,7 @@ const EQUIPMENT_VISUALS: Record<EquipmentKind, EquipmentVisual> = {
   door: { image: doorImage, icon: "DoorOpen" },
   rail: { image: conveyorImage, icon: "Boxes" },
   transfer: { image: transferImage, icon: "Package" },
+  crane: { icon: "Warehouse" },
 };
 
 export default function EquipmentIdentity({ object, status }: Props) {

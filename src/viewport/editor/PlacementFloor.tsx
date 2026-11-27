@@ -12,7 +12,7 @@ import {
 import type { FloorSize } from "@/types/layout";
 import FloorRoom from "@/models/Room/FloorRoom";
 import { FACTORY_ROOM } from "@/constants/factoryRoom";
-import type { EquipmentKind } from "@/types/layout";
+import { isRailInOutRole, type EquipmentKind } from "@/types/layout";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
 import PlacementGhost from "@/viewport/editor/PlacementGhost";
 import ModelErrorBoundary from "@/viewport/models/ModelErrorBoundary";
@@ -37,6 +37,7 @@ const KINDS: readonly EquipmentKind[] = [
   "door",
   "rail",
   "transfer",
+  "crane",
 ];
 const snap = (value: number) => Math.round(value / C.snap) * C.snap;
 // Intersect the mathematical ground plane rather than a bounded mesh.
@@ -107,7 +108,7 @@ export default function PlacementFloor() {
       }
       // 입하/출하 rails are rail_in_out.glb at native length: snap with the same length add() gives them.
       const role = state.pending === "conveyor" ? state.pendingPreset?.conveyorRole : undefined;
-      const sized = kind === "conveyor" && (role === "inbound" || role === "outbound" || role === "ship") ? { ...object, conveyorLength: RAIL_IN_OUT_LENGTH } : object;
+      const sized = kind === "conveyor" && isRailInOutRole(role) ? { ...object, conveyorLength: RAIL_IN_OUT_LENGTH } : object;
       return kind === "conveyor" || kind === "scanner"
         ? snapLine(sized, state.objects)
         : object;

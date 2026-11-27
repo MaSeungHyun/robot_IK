@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { RACK_CONFIG } from "@/constants/rack";
+import type { RackSlot } from "@/constants/rack";
+import { slotsOf } from "@/domain/rack/rackLayout";
 import { RACK_M_MODEL } from "@/constants/cycle";
 import { useSimulationStore } from "@/stores/useSimulationStore";
 import { useSceneStore } from "@/stores/useSceneStore";
@@ -18,15 +19,15 @@ type Slot = NonNullable<
  * Real rack layout from the model's slot points: columns = distinct z (left to right as seen
  * from the loading face), rows = distinct shelf heights (top level first).
  */
-function fixedRackLayout() {
+function fixedRackLayout(slotDefs: readonly RackSlot[]) {
   // Slot point coordinates come from the model and differ by a few mm between bays, so exact
   // Set() matching split one shelf into several rows. Snap to 5 cm before grouping.
   const snap = (value: number) => Math.round(value / 0.05);
   // Seen from the +X loading face, left is +Z.
-  const xs = [...new Set(RACK_CONFIG.slots.map(({ z }) => snap(z)))].sort((a, b) => b - a);
-  const ys = [...new Set(RACK_CONFIG.slots.map(({ y }) => snap(y)))].sort((a, b) => b - a);
+  const xs = [...new Set(slotDefs.map(({ z }) => snap(z)))].sort((a, b) => b - a);
+  const ys = [...new Set(slotDefs.map(({ y }) => snap(y)))].sort((a, b) => b - a);
   const cells = ys.flatMap((y) =>
-    xs.map((x) => RACK_CONFIG.slots.findIndex((slot) => snap(slot.z) === x && snap(slot.y) === y)),
+    xs.map((x) => slotDefs.findIndex((slot) => snap(slot.z) === x && snap(slot.y) === y)),
   );
   return { columns: xs.length, levels: ys.length, cells };
 }
@@ -76,9 +77,12 @@ export default function RackSlotGrid({ rackId }: { rackId: string }) {
   const slots = useSimulationStore(
     (state) => state.equipment?.racks?.find((rack) => rack.id === rackId)?.slots,
   );
-  const fixed = useMemo(() => fixedRackLayout(), []);
+  // 슬롯 배치는 랙마다 다르다 (slotsOf): 이 랙의 설정만 구독한다.
+  const rackSettings = useSceneStore((state) => state.settings[rackId]);
+  const slotDefs = useMemo(() => slotsOf({ id: rackId }, { [rackId]: rackSettings }), [rackId, rackSettings]);
+  const fixed = useMemo(() => fixedRackLayout(slotDefs), [slotDefs]);
   const mobileLevels = RACK_M_MODEL.levels.length;
-  const total = mobile ? mobileLevels : RACK_CONFIG.slots.length;
+  const total = mobile ? mobileLevels : slotDefs.length;
   const stored = slots?.filter((slot) => slot.state === "stored").length ?? 0;
   const reserved = slots?.filter((slot) => slot.state === "reserved").length ?? 0;
   const storedList = (slots ?? [])

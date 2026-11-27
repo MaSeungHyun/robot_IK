@@ -12,7 +12,10 @@ export default function PlacementGhost({ kind }: { kind: EquipmentKind }) {
   const forklift = useSceneStore((state) => kind === "amr" && isForkliftRole(state.pendingPreset?.amrRole));
   // AGV (amrRole "agv") and Rack_m (rackType "mobile") are procedural models, not AMR.glb / Rack.glb.
   const procedural = useSceneStore((state) =>
-    kind === "amr" && state.pendingPreset?.amrRole === "agv" ? "agv" : kind === "rack" && state.pendingPreset?.rackType === "mobile" ? "rack-mobile" : null);
+    kind === "amr" && state.pendingPreset?.amrRole === "agv" ? "agv"
+      : kind === "rack" && state.pendingPreset?.rackType === "mobile" ? "rack-mobile"
+        : kind === "rack" && state.pendingPreset?.rackType === "asrs" ? "rack-asrs"
+          : kind === "crane" ? "crane" : null);
   // A shuttle AMR is placed with its pallet mounted (store add()): show it on the deck.
   const shuttle = useSceneStore((state) => kind === "amr" && state.pendingPreset?.amrRole === "shuttle");
   return (
@@ -60,7 +63,7 @@ export default function PlacementGhost({ kind }: { kind: EquipmentKind }) {
       ) : procedural ? (
         <ProceduralGhost kind={procedural} />
       ) : (
-        <ModelGhost kind={forklift ? "forklift" : kind} />
+        <ModelGhost kind={forklift ? "forklift" : kind as Exclude<EquipmentKind, "conveyor" | "floor" | "door" | "dock" | "crane">} />
       )}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}

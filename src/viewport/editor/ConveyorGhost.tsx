@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useGLTF } from "@/lib/three/gltfLoader";
 import { MODEL } from "@/viewport/models/modelUrls";
-import type { ConveyorTurn } from "@/types/layout";
+import { isRailInOutRole, type ConveyorTurn } from "@/types/layout";
 import { buildConveyorGhost } from "@/viewport/editor/ghostModels";
 import { railInOutModel, railInOutUrl } from "@/models/Conveyor/glbConveyors";
 import { translucentClone } from "@/lib/three/translucentClone";
@@ -11,7 +11,7 @@ export default function ConveyorGhost({ turn = "straight" }: { turn?: ConveyorTu
   // A pending 입하/출하 conveyor previews rail_in_out.glb exactly as ConveyorBelt draws it once placed.
   const inOut = useSceneStore((state) => {
     const role = state.pending === "conveyor" ? state.pendingPreset?.conveyorRole : undefined;
-    return turn === "straight" && (role === "inbound" || role === "outbound" || role === "ship");
+    return turn === "straight" && isRailInOutRole(role);
   });
   return inOut && railInOutUrl ? <RailInOutGhost url={railInOutUrl} /> : <RailGhost turn={turn} />;
 }

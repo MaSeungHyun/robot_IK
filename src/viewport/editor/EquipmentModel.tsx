@@ -6,6 +6,8 @@ import { useSceneStore } from "@/stores/useSceneStore";
 import ConveyorBelt from "@/models/Conveyor/ConveyorBelt";
 import Dock from "@/models/Dock/Dock";
 import Rack from "@/models/Rack/Rack";
+import RackAsrs from "@/models/Rack/RackAsrs";
+import StackerCrane from "@/models/StackerCrane/StackerCrane";
 import { AMR_DECK, CYCLE_CONFIG } from "@/constants/cycle";
 import { STREAM_CONFIG } from "@/constants/simulation";
 import { AgvBody, RackMobile } from "@/models/Rack/RackMobile";
@@ -66,6 +68,9 @@ export default function EquipmentModel({ object }: { object: SceneEquipment }) {
     case "transfer":
       return <Transfer />;
 
+    case "crane":
+      return <StackerCrane id={object.id} />;
+
   }
 }
 
@@ -111,8 +116,9 @@ function DockModel({ id }: { id: string }) {
   );
 }
 
-/** Rack_m (rackType "mobile") is its own model, distinct from Rack.glb. */
+/** Rack_m (rackType "mobile") and the AS/RS rack (rackType "asrs") are their own models, distinct from Rack.glb. */
 function RackModel({ id }: { id: string }) {
-  const mobile = useSceneStore((state) => state.settings[id]?.rackType === "mobile");
-  return mobile ? <RackMobile /> : <Rack />;
+  const type = useSceneStore((state) => state.settings[id]?.rackType);
+  if (type === "asrs") return <RackAsrs id={id} />;
+  return type === "mobile" ? <RackMobile /> : <Rack />;
 }

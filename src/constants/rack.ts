@@ -10,7 +10,13 @@ import { MODEL_FOOTPRINT } from "@/constants/footprints";
  * (`Rack_point`, `Rack_L_point`, `Rack_2R_point` ...), read by scripts/gen-model-points.mjs into
  * modelPoints.generated.ts (level 1 = bottom, column L/C/R). Each point is the pallet's bottom centre.
  */
-export type RackSlot = { name: string; level: number; column: "L" | "C" | "R"; x: number; y: number; z: number };
+export type RackSlot = {
+  name: string; level: number; column: "L" | "C" | "R"; x: number; y: number; z: number;
+  /** AS/RS 랙 전용: bay 번호(1부터, +Z 방향). 고정 랙(Rack.glb)은 없음 (column L/C/R 이 bay 역할). */
+  bay?: number;
+  /** AS/RS 2-deep 전용: 1 = 통로 쪽, 2 = 안쪽. 생략 = 1-deep. */
+  deep?: number;
+};
 
 const [minX, , minZ] = RACK_MODEL.min,
   [maxX, , maxZ] = RACK_MODEL.max;
@@ -43,9 +49,12 @@ export function rackStandoff(extra: number) {
 const local = (rack: EquipmentPose, x: number, y: number, z: number) =>
   new Vector3(x, y, z).applyAxisAngle(new Vector3(0, 1, 0), rack.yaw).add(new Vector3(rack.x, 0, rack.z));
 
-/** World position of a slot point (y = shelf height). */
-export function rackSlotPoint(rack: EquipmentPose, slot: number) {
-  const { x, y, z } = RACK_CONFIG.slots[slot];
+/**
+ * World position of a slot point (y = shelf height).
+ * `slots`: the rack's own slot list (domain/rack/rackLayout.ts `slotsOf`); omitted = the Rack.glb slots (fixed rack).
+ */
+export function rackSlotPoint(rack: EquipmentPose, slot: number, slots: readonly RackSlot[] = RACK_CONFIG.slots) {
+  const { x, y, z } = slots[slot];
   return local(rack, x, y, z);
 }
 
@@ -61,8 +70,8 @@ export function rackHeading(rack: EquipmentPose) {
  * Both long sides of a slot (racks have no front / back): the slot point with the heading into the
  * loading face, and the same slot mirrored onto the opposite face with the heading flipped.
  */
-export function rackSlotSides(rack: EquipmentPose, slot: number): { point: Vector3; heading: number }[] {
-  const point = rackSlotPoint(rack, slot),
+export function rackSlotSides(rack: EquipmentPose, slot: number, slots: readonly RackSlot[] = RACK_CONFIG.slots): { point: Vector3; heading: number }[] {
+  const point = rackSlotPoint(rack, slot, slots),
     heading = rackHeading(rack),
     nx = Math.sin(heading),
     nz = Math.cos(heading),
@@ -74,13 +83,13 @@ export function rackSlotSides(rack: EquipmentPose, slot: number): { point: Vecto
 }
 
 /** Floor point at `distance` m out from the slot point, straight out of the loading face. */
-export function rackFacePoint(rack: EquipmentPose, slot: number, distance: number) {
-  const { x, z } = RACK_CONFIG.slots[slot];
+export function rackFacePoint(rack: EquipmentPose, slot: number, distance: number, slots: readonly RackSlot[] = RACK_CONFIG.slots) {
+  const { x, z } = slots[slot];
   return local(rack, x + distance, 0, z);
 }
 
 /** Floor point in front of a slot where the loaded pallet AMR stops before inserting. */
-export function rackApproachPoint(rack: EquipmentPose, slot: number) {
-  const { x } = RACK_CONFIG.slots[slot];
-  return rackFacePoint(rack, slot, RACK_CONFIG.front - x + rackStandoff(0));
+export function rackApproachPoint(rack: EquipmentPose, slot: number, slots: readonly RackSlot[] = RACK_CONFIG.slots) {
+  const { x } = slots[slot];
+  return rackFacePoint(rack, slot, RACK_CONFIG.front - x + rackStandoff(0), slots);
 }

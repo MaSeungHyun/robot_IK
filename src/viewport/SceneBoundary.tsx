@@ -1,24 +1,33 @@
 import { Component } from "react";
 import type { ReactNode } from "react";
-import IconButton from "@/components/IconButton";
+import { createPortal } from "react-dom";
+import Button from "@/components/Button";
+import Icon from "@/components/Icon";
+import { cn } from "@/lib/style";
 import { reloadAppIgnoringCache } from "@/lib/appWindow";
 
-/** 모델 로드가 깨졌을 때 보이는 안내와 강제 새로고침 버튼 */
+/** 모델 로드가 깨졌을 때 뷰포트 한가운데 보이는 안내와 다시 불러오기 버튼 */
 function SceneLoadError() {
-  return (
+  // HUD(`pointer-events-none` + 자식 `pointer-events-auto`, z-40)가 뷰포트를 덮어
+  // 예전 오른쪽 아래 아이콘 버튼이 클릭되지 않을 수 있다. body 포털로 그 위에 올린다.
+  return createPortal(
     <div
-      role="alert"
-      className="absolute bottom-6 right-6 flex items-center gap-3 rounded-xl bg-slate-900 p-4 text-sm text-rose-300"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="scene-load-error-title"
+      className={cn("pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/60")}
     >
-      <p>모델을 불러오지 못했습니다. 새로고침으로 초기화한 뒤 다시 시도해 주세요.</p>
-      <IconButton
-        icon="RefreshCw"
-        label="강제 새로고침"
-        tooltipSide="top"
-        className="text-rose-200 hover:text-rose-100 focus-visible:text-rose-100 focus-visible:ring-rose-300/60"
-        onClick={reloadAppIgnoringCache}
-      />
-    </div>
+      <div className="flex flex-col items-center gap-4 rounded-xl border border-white/10 bg-bg-primary px-8 py-6 text-center shadow-2xl">
+        <p id="scene-load-error-title" className="text-sm text-text-primary">
+          모델을 불러오지 못했습니다.
+        </p>
+        <Button type="button" fill onClick={reloadAppIgnoringCache}>
+          <Icon icon="RefreshCw" className="size-4" aria-hidden />
+          다시 불러오기
+        </Button>
+      </div>
+    </div>,
+    document.body,
   );
 }
 

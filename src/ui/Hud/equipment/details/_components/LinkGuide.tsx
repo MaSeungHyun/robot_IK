@@ -14,7 +14,7 @@ type Guide = { type: LinkType; dir: "out" | "in"; other: readonly LinkClass[]; l
 const CLASS_LABEL: Record<LinkClass, string> = {
   robot: "로봇", pallet: "팔레트 스테이션", conveyor: "컨베이어", amr: "AMR", dock: "도크·적치장", scanner: "스캐너",
   rack: "랙", mobileRack: "이동식 랙", rail: "레일", transfer: "트랜스퍼 리프트", forklift: "포크리프트", ship: "출하 AMR",
-  agv: "AGV",
+  agv: "AGV", crane: "스태커 크레인",
 };
 
 /** Every relation of LINK_RULES (plus the editor's AMR / forklift / ship / AGV orientation), seen from each class. */
@@ -49,6 +49,8 @@ const GUIDES: Partial<Record<LinkClass, readonly Guide[]>> = {
     { type: "feed", dir: "out", other: ["amr"], label: "AMR", text: "연결된 AMR에게 물건을 넘겨줍니다." },
     { type: "feed", dir: "out", other: ["scanner"], label: "스캐너", text: "이 컨베이어의 AMR이 연결된 스캐너에서 하역합니다." },
     { type: "feed", dir: "out", other: ["rail"], label: "레일", text: "이 컨베이어의 AMR이 팔레트를 연결된 레일에 올립니다." },
+    { type: "craneInfeed", dir: "out", other: ["crane"], label: "스태커 크레인", text: "크레인 입고 컨베이어: 끝에 도착한 팔레트를 연결된 크레인이 가져갑니다." },
+    { type: "craneOutfeed", dir: "in", other: ["crane"], label: "스태커 크레인", text: "크레인 출고 컨베이어: 연결된 크레인이 꺼낸 팔레트를 올려 줍니다." },
     { type: "deliver", dir: "in", other: ["pallet", "amr"], label: "팔레트", text: "연결된 팔레트(AMR)의 만재 팔레트를 받습니다." },
     { type: "handoff", dir: "in", other: ["ship"], label: "출하 AMR", text: "연결된 출하 AMR이 팔레트를 밀어 넣습니다." },
   ],
@@ -87,6 +89,12 @@ const GUIDES: Partial<Record<LinkClass, readonly Guide[]>> = {
   rack: [
     { type: "deliver", dir: "in", other: ["pallet", "amr"], label: "팔레트", text: "연결된 팔레트(AMR)의 만재 팔레트를 받습니다." },
     { type: "store", dir: "in", other: ["forklift"], label: "포크리프트", text: "연결된 포크리프트가 이 랙에 적재·출고합니다." },
+    { type: "aisle", dir: "in", other: ["crane"], label: "스태커 크레인", text: "AS/RS 랙: 연결된 크레인이 적재·출고합니다 (크레인 전용)." },
+  ],
+  crane: [
+    { type: "craneInfeed", dir: "in", other: ["conveyor"], label: "입고 컨베이어", text: "연결된 크레인 입고 컨베이어의 팔레트를 랙에 넣습니다." },
+    { type: "craneOutfeed", dir: "out", other: ["conveyor"], label: "출고 컨베이어", text: "랙에서 꺼낸 팔레트를 연결된 크레인 출고 컨베이어에 내려놓습니다." },
+    { type: "aisle", dir: "out", other: ["rack"], label: "AS/RS 랙", text: "연결된 AS/RS 랙(통로 양쪽)에 팔레트를 넣고 꺼냅니다." },
   ],
   mobileRack: [
     { type: "store", dir: "in", other: ["forklift"], label: "포크리프트", text: "연결된 포크리프트가 이 이동식 랙에 만재 팔레트를 적재합니다." },
