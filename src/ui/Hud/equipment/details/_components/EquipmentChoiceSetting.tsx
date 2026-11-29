@@ -8,10 +8,10 @@ import InfoTip, { InfoText } from "@/components/InfoTip";
 import { PLAY_LOCK_TEXT, usePlayLocked } from "@/ui/Hud/equipment/details/_components/playLockState";
 import { CHOICE_INFO } from "@/ui/Hud/equipment/details/_components/settingInfo";
 
-type ChoiceField = "pickFilter" | "grade" | "acceptGrade" | "conveyorRole" | "dockRole" | "robotRole" | "robotPedestal" | "inboundUnit" | "amrRole" | "amrCargo" | "boxUnload" | "forkliftTask" | "forkliftRole" | "emptyPallet" | "rackType" | "rackStorage" | "rackStore" | "initialPallet" | "craneCycleMode";
+type ChoiceField = "pickFilter" | "grade" | "acceptGrade" | "conveyorRole" | "dockRole" | "robotRole" | "robotPedestal" | "robotModel" | "inboundUnit" | "amrRole" | "amrCargo" | "boxUnload" | "forkliftTask" | "forkliftRole" | "emptyPallet" | "rackType" | "rackStorage" | "rackStore" | "initialPallet" | "craneCycleMode";
 
 /** Read when Play starts (simulator construction): changing them mid-run would desync the run. */
-const PLAY_LOCKED: ReadonlySet<ChoiceField> = new Set(["conveyorRole", "dockRole", "robotRole", "robotPedestal", "inboundUnit", "amrRole", "amrCargo", "boxUnload", "forkliftTask", "forkliftRole", "emptyPallet", "rackType", "rackStorage", "initialPallet", "craneCycleMode"]);
+const PLAY_LOCKED: ReadonlySet<ChoiceField> = new Set(["conveyorRole", "dockRole", "robotRole", "robotPedestal", "robotModel", "inboundUnit", "amrRole", "amrCargo", "boxUnload", "forkliftTask", "forkliftRole", "emptyPallet", "rackType", "rackStorage", "initialPallet", "craneCycleMode"]);
 
 type Props<F extends ChoiceField> = {
   id: string;

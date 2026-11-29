@@ -1,0 +1,36 @@
+{
+  "id": "demo-car-door-asrs",
+  "name": "데모 · 자동차 도어 조립 + AS/RS (연출)",
+  "description": "스태커 크레인·AS/RS 랙·차량 컨베이어를 한 장면으로 보여주는 연출 데모입니다 (실제 시뮬레이션이 아니라 100초짜리 한 사이클을 반복 재생). 입고 AMR이 팔레트를 입고 컨베이어에 밀어 넣고 돌아가면 크레인이 랙에 적치하고 다른 팔레트를 꺼내 출고 컨베이어에 내립니다. 중간 AMR이 그것을 받아 도어 로봇 옆(서쪽 → 동쪽)에 서면 로봇 4대가 도어 4짝을 집어 스톱앤고 차량 컨베이어의 스테이션 1에서 차체에 장착하고, 스테이션 2에서 로봇 2대가 힌지 볼트를 체결합니다. Play를 누르면 재생됩니다. 차체·도어는 임시 모델입니다 (src/demo/models/CarBody.glb, CarDoor.glb).",
+  "lighting": "factory",
+  "demo": "car-door-asrs",
+  "equipment": [
+    {
+      "kind": "floor",
+      "x": 6,
+      "z": 10,
+      "yaw": 0,
+      "floor": {
+        "width": 44,
+        "depth": 80,
+        "wallHeight": 12
+      }
+    }
+  ],
+  "links": [],
+  "props": [],
+  "camera": {
+    "view": {
+      "position": [
+        70,
+        45,
+        -22
+      ],
+      "target": [
+        8,
+        2,
+        12
+      ]
+    }
+  }
+}

@@ -127,6 +127,8 @@ interface SceneState{
   lighting: TemplateLighting | null;
   /** Camera defaults of the last loaded template (view + bookmarks); cleared by clear(). */
   camera: TemplateCamera | null;
+  /** Scripted show id of the last loaded template (src/demo, e.g. "car-door-asrs"); null = none. Cleared by clear(). */
+  demo: string | null;
   /** Equipment relations (🔗); see docs/linking-design.md. */
   links:SceneLink[];nextLinkId:number;
   /** Global "자동 연결": unlinked relations use the nearest target (false: wait + "링크 없음"). Saved in templates. */
@@ -142,7 +144,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   inspected:null,inspect:id=>set(id?{inspected:id,selected:id}:{inspected:null}),
   undo:()=>{const state=get();if(!state.editing||!state.past.length)return;set({...state.past[state.past.length-1],past:state.past.slice(0,-1),future:[snapshot(state),...state.future],pending:null,errors:[]});},
   redo:()=>{const state=get();if(!state.editing||!state.future.length)return;set({...state.future[0],past:[...state.past,snapshot(state)].slice(-EDITOR_HISTORY_LIMIT),future:state.future.slice(1),pending:null,errors:[]});},
-  props:[],lighting:null,camera:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:useViewportSettingsStore.getState().autoConnect,setAutoConnect:autoConnect=>{if(get().editing){set({autoConnect});useViewportSettingsStore.getState().setAutoConnectDefault(autoConnect);}},selected:null,selection:[],pending:null,pendingPreset:null,editing:true,tool:"translate",errors:[],nextId:1,
+  props:[],lighting:null,camera:null,demo:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:useViewportSettingsStore.getState().autoConnect,setAutoConnect:autoConnect=>{if(get().editing){set({autoConnect});useViewportSettingsStore.getState().setAutoConnectDefault(autoConnect);}},selected:null,selection:[],pending:null,pendingPreset:null,editing:true,tool:"translate",errors:[],nextId:1,
   // Link mode (🔗) owns equipment clicks: nothing gets newly selected until it is turned off.
   select:selected=>{const state=get();if(selected&&state.editing&&useLinkModeStore.getState().active)return;if(state.selected!==selected||state.inspected!==null||state.selection.length>1)set({selected,selection:selected?[selected]:[],inspected:null});},
   toggleSelect:id=>{
@@ -342,7 +344,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   remove:id=>{if(!get().editing||!get().settings[id])return;set(state=>{const gone=new Set([id,...mountedPallets(state.objects,state.settings,new Set([id])).map(o=>o.id)]);const next={...state.settings};for(const g of gone)delete next[g];return {...history(state),objects:state.objects.filter(object=>!gone.has(object.id)),links:state.links.filter(link=>!gone.has(link.from)&&!gone.has(link.to)),settings:next,selected:state.selected&&gone.has(state.selected)?null:state.selected,selection:state.selection.filter(s=>!gone.has(s)),errors:[]};});},
   edit:()=>{if(get().editing)return;useSimulationStore.getState().reset();set({editing:true,errors:[],inspected:null});},
   complete:()=>{const state=get(),errors=validateScene(state.objects,state.settings,state.links);if(!errors.length)useSimulationStore.getState().reset();set({errors,editing:errors.length>0,pending:null,inspected:null});},
-  clear:()=>{if(!get().editing)useSimulationStore.getState().reset();set({...history(get()),props:[],lighting:null,camera:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:useViewportSettingsStore.getState().autoConnect,selected:null,pending:null,editing:true,errors:[]});},
+  clear:()=>{if(!get().editing)useSimulationStore.getState().reset();set({...history(get()),props:[],lighting:null,camera:null,demo:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:useViewportSettingsStore.getState().autoConnect,selected:null,pending:null,editing:true,errors:[]});},
   loadTemplate: (source) => {
     const state = get();
     if (!state.editing) return false;
@@ -371,7 +373,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       links.push({ id: `L-${String(links.length + 1).padStart(3, "0")}`, ...candidate });
     }
     useLinkModeStore.getState().setSource(null);
-    set({ ...history(state), props: template.props ?? [], lighting: template.lighting ?? null, camera: template.camera ?? null, objects, settings: configs, links, nextLinkId: links.length + 1, autoConnect: template.autoConnect ?? true, selected: null, inspected: null,
+    set({ ...history(state), props: template.props ?? [], lighting: template.lighting ?? null, camera: template.camera ?? null, demo: template.demo ?? null, objects, settings: configs, links, nextLinkId: links.length + 1, autoConnect: template.autoConnect ?? true, selected: null, inspected: null,
       pending: null, errors: [], nextId: objects.length + 1 });
     return true;
   },

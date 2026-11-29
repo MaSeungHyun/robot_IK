@@ -126,6 +126,16 @@ export default function RobotDetails({ object }: EquipmentDetailProps) {
           )}
           <EquipmentChoiceSetting
             id={object.id}
+            field="robotModel"
+            label="모델"
+            fallback="default"
+            options={[
+              { value: "default", label: "기본" },
+              { value: "demo", label: "데모 (시험용)" },
+            ]}
+          />
+          <EquipmentChoiceSetting
+            id={object.id}
             field="robotPedestal"
             label="받침대"
             fallback="none"

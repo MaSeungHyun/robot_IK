@@ -120,6 +120,8 @@ export type EquipmentSettings={outboundRatio?:number;speed:number;reach:number;c
   robotRole?:"palletize"|"depalletize";
   /** Pedestal under the arm (absent = "none", floor). */
   robotPedestal?:"none"|"base"|"place";
+  /** Robot only: arm model. "default" (omitted) = RobotArm.glb, "demo" = src/demo/models/RobotArm.glb. */
+  robotModel?:"default"|"demo";
   /** Pedestal turn relative to the robot yaw, degrees (absent = 0: turns with the robot). Visual + pallet footprint only. */
   robotPedestalYaw?:number};
 /** "craneIn" = 크레인 입고 컨베이어 (AMR 이 시작에 팔레트를 넣고 끝에서 크레인이 집음), "craneOut" = 크레인 출고 컨베이어 (크레인이 시작에 내려놓고 끝에서 AMR 이 받음). */

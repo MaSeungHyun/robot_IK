@@ -1,0 +1,150 @@
+{
+  "id": "demo-asrs-crane",
+  "name": "데모 · 스태커 크레인 + AS/RS 랙",
+  "lighting": "factory",
+  "description": "src/demo/models 의 데모 GLB(StackerCrane·Rack·RobotArm)로 만든 시험 배치입니다. 통로 하나(Z축, 길이 16m)를 사이에 두고 10m 높이 AS/RS 랙 4줄(4bay x 7단, 양쪽 2줄씩)이 마주 보고, 통로 양 끝에 크레인 입고·출고 컨베이어가 붙습니다. 출고 컨베이어 옆에는 조립용 로봇 2대가 있습니다. 크레인 구동(주행·승강·포크)과 팔레트 입출고 흐름은 아직 구현 전이라 배치·모델·링크 확인용입니다.",
+  "equipment": [
+    {
+      "kind": "crane",
+      "x": 0,
+      "z": 0,
+      "yaw": 0
+    },
+    {
+      "kind": "rack",
+      "x": -1.4,
+      "z": -3.5,
+      "yaw": 0,
+      "settings": {
+        "rackType": "asrs"
+      }
+    },
+    {
+      "kind": "rack",
+      "x": -1.4,
+      "z": 3.5,
+      "yaw": 0,
+      "settings": {
+        "rackType": "asrs"
+      }
+    },
+    {
+      "kind": "rack",
+      "x": 1.4,
+      "z": -3.5,
+      "yaw": 3.141592653589793,
+      "settings": {
+        "rackType": "asrs"
+      }
+    },
+    {
+      "kind": "rack",
+      "x": 1.4,
+      "z": 3.5,
+      "yaw": 3.141592653589793,
+      "settings": {
+        "rackType": "asrs"
+      }
+    },
+    {
+      "kind": "conveyor",
+      "x": 1.25,
+      "z": -13.22,
+      "yaw": 0,
+      "settings": {
+        "conveyorRole": "craneIn",
+        "autoSpawn": false
+      }
+    },
+    {
+      "kind": "conveyor",
+      "x": 1.25,
+      "z": 13.22,
+      "yaw": 0,
+      "settings": {
+        "conveyorRole": "craneOut",
+        "autoSpawn": false
+      }
+    },
+    {
+      "kind": "robot",
+      "x": 3.4,
+      "z": 11.5,
+      "yaw": 3.141592653589793,
+      "settings": {
+        "robotPedestal": "base",
+        "robotPedestalYaw": 180,
+        "robotModel": "demo"
+      }
+    },
+    {
+      "kind": "robot",
+      "x": 3.4,
+      "z": 15.5,
+      "yaw": 3.141592653589793,
+      "settings": {
+        "robotPedestal": "base",
+        "robotPedestalYaw": 180,
+        "robotModel": "demo"
+      }
+    },
+    {
+      "kind": "floor",
+      "x": 0,
+      "z": 0,
+      "yaw": 0,
+      "floor": {
+        "width": 24,
+        "depth": 50,
+        "wallHeight": 12
+      }
+    }
+  ],
+  "links": [
+    {
+      "type": "craneInfeed",
+      "from": 5,
+      "to": 0
+    },
+    {
+      "type": "craneOutfeed",
+      "from": 0,
+      "to": 6
+    },
+    {
+      "type": "aisle",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "aisle",
+      "from": 0,
+      "to": 2
+    },
+    {
+      "type": "aisle",
+      "from": 0,
+      "to": 3
+    },
+    {
+      "type": "aisle",
+      "from": 0,
+      "to": 4
+    }
+  ],
+  "props": [],
+  "camera": {
+    "view": {
+      "position": [
+        16,
+        16,
+        -26
+      ],
+      "target": [
+        0,
+        3.5,
+        0
+      ]
+    }
+  }
+}

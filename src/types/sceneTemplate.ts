@@ -52,4 +52,6 @@ export type SceneTemplate = {
   autoConnect?: boolean;
   /** Optional default camera view + bookmarks (see TemplateCamera). */
   camera?: TemplateCamera;
+  /** Optional scripted show drawn by src/demo (e.g. "car-door-asrs"); the template's own equipment is then just scenery. */
+  demo?: string;
 };

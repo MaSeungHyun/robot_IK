@@ -22,6 +22,8 @@ import { liveSuction } from "@/domain/recording/liveRecording";
 
 type Props = ThreeElements["group"] & {
   robotId?: string;
+  /** Arm GLB (default RobotArm.glb). */
+  modelUrl?: string;
   running: boolean;
   jobs: RefObject<Transfer[]>;
   onProgress: (completed: number, status: string) => void;
@@ -33,6 +35,7 @@ type Props = ThreeElements["group"] & {
 
 export default function Robot({
   robotId,
+  modelUrl,
   jobs,
   running,
   onProgress,
@@ -43,7 +46,7 @@ export default function Robot({
   ...props
 }: Props) {
   const instanceId = useId();
-  const { scene } = useGLTF(robot);
+  const { scene } = useGLTF(modelUrl ?? robot);
   // Used exactly as authored (no scaling).
   const model = useMemo(() => poseRobotHome(scene.clone(true)), [scene]);
   useInstanceModel(model);

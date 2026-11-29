@@ -4,6 +4,7 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { SIMULATOR_CONFIG } from "@/constants/simulatorLayout";
 import type { FactoryRobot, FactorySimulator } from "@/domain/simulation/FactorySimulator";
 import { Robot, RobotPedestal } from "@/models/Robot";
+import { demoRobotArmUrl } from "@/constants/modelAssets";
 import { pedestalYawOffset, robotElevation } from "@/domain/layout/robotPedestals";
 import type { EquipmentSettings } from "@/types/layout";
 import type { RobotTransferMode } from "@/types/robot";
@@ -32,6 +33,7 @@ const FactoryArm = memo(function FactoryArm({ robot, world, running, transferMod
     )}
     <Robot
       robotId={robot.object.id}
+      modelUrl={settings.robotModel === "demo" ? demoRobotArmUrl : undefined}
       position={[robot.object.x, y, robot.object.z]}
       rotation={[0, robot.object.yaw, 0]}
       pickupRadius={settings.reach ?? SIMULATOR_CONFIG.reach}

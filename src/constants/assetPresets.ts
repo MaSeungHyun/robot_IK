@@ -33,6 +33,7 @@ export const ASSET_PRESETS: { kind: EquipmentKind; icon: string; presets: AssetP
       { id: "normal", section: "적재", label: "정상품만", description: "정상 판정 박스만 적재합니다.", settings: { robotRole: "palletize", pickFilter: "normal" }, tone: "normal" },
       { id: "defect", section: "적재", label: "불량품만", description: "불량 판정 박스만 적재합니다.", settings: { robotRole: "palletize", pickFilter: "defect" }, tone: "defect" },
       { id: "depalletize", section: "하역", label: "하역 (디팔레타이징)", description: "하역 도크에 도착한 AMR 팔레트의 박스를 하나씩 가장 가까운 컨베이어(로봇 투입)에 올립니다.", settings: { robotRole: "depalletize" } },
+      { id: "demo", section: "시험용", label: "데모 로봇암", description: "src/demo/models 의 데모 RobotArm.glb 를 쓰는 로봇입니다 (기존 로봇은 그대로). 적재 작업.", settings: { robotRole: "palletize", robotModel: "demo" } },
     ],
   },
   {

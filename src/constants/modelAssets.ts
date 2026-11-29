@@ -27,7 +27,17 @@ export const rackUrl = modelUrl("Rack.glb");
 export const railUrl = modelUrl("rail.glb");
 /** rail_c.glb: S lane shift built from two 90° corners; turn segments reuse its first corner. */
 export const railCUrl = modelUrl("rail_c.glb");
+// 데모 모델 (src/demo/models, scripts/gen-demo-models.mjs 로 생성): 크레인·AS/RS 랙은 정식 모델이 없을 때 이것을 쓰고, 로봇암은 robotModel "demo" 인 로봇만 쓴다.
+const demoFiles = import.meta.glob<string>("/src/demo/models/*.glb", { query: "?url", import: "default", eager: true });
+const demoUrl = (fileName: string): string | undefined => demoFiles[`/src/demo/models/${fileName}`];
 export const robotArmUrl = modelUrl("RobotArm.glb");
+/** 데모 로봇암 (설정 robotModel "demo"); 기존 RobotArm.glb 는 그대로 두고 장비별로 고른다. */
+export const demoRobotArmUrl: string | undefined = demoUrl("RobotArm.glb");
+/** 자동차 조립 연출 데모: 차 바닥 프레임(CarFrame.glb)과 ioniq.glb 에서 떼어낸 도어 4짝 (scripts/extract-ioniq-doors.mjs). 사용자 GLB 로 교체 가능. */
+export const demoCarFrameUrl: string | undefined = demoUrl("CarFrame.glb");
+export const demoDoorUrls: Record<"FL" | "FR" | "RL" | "RR", string | undefined> = {
+  FL: demoUrl("IoniqDoor_FL.glb"), FR: demoUrl("IoniqDoor_FR.glb"), RL: demoUrl("IoniqDoor_RL.glb"), RR: demoUrl("IoniqDoor_RR.glb"),
+};
 export const scanTunnelUrl = modelUrl("ScanTunnel.glb");
 // Robot pedestals: optimized set only; resolved optionally so models_original builds still work.
 const pedestalFiles = import.meta.glob<string>(["/src/assets/models/robot_base.glb", "/src/assets/models/robot_arm_place.glb"], { query: "?url", import: "default", eager: true });
@@ -46,8 +56,8 @@ export const transferForkliftUrl: string | undefined = railTransferFiles["/src/a
 // 규약(노드 이름·축·단위): docs/stacker-crane-design.md 9.2. 파일을 넣고 scripts/gen-model-points.mjs 를 다시 실행한다.
 const craneFiles = import.meta.glob<string>(["/src/assets/models/StackerCrane.glb", "/src/assets/models/Rack_AS.glb", "/src/assets/models/CraneConveyor.glb"], { query: "?url", import: "default", eager: true });
 /** StackerCrane.glb; undefined when missing (placeholder crane). */
-export const craneUrl: string | undefined = craneFiles["/src/assets/models/StackerCrane.glb"];
+export const craneUrl: string | undefined = craneFiles["/src/assets/models/StackerCrane.glb"] ?? demoUrl("StackerCrane.glb");
 /** Rack_AS.glb (AS/RS rack); undefined when missing (placeholder rack from settings). */
-export const asrsRackUrl: string | undefined = craneFiles["/src/assets/models/Rack_AS.glb"];
+export const asrsRackUrl: string | undefined = craneFiles["/src/assets/models/Rack_AS.glb"] ?? demoUrl("Rack.glb");
 /** CraneConveyor.glb (crane infeed/outfeed belt); undefined when missing (rail_in_out.glb belt). */
 export const craneConveyorUrl: string | undefined = craneFiles["/src/assets/models/CraneConveyor.glb"];

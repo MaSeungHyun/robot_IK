@@ -6,6 +6,7 @@ export const CHOICE_INFO: Record<string, string> = {
   conveyorRole: "컨베이어 용도입니다.\n박스 투입: 일반 생산 라인\n입하: 외부에서 박스/팔레트가 들어오는 시작점\n로봇 투입: 로봇이 올린 박스만 흐름\n출하: 라인 끝 반출(팔레트 전용/박스).",
   dockRole: "도크는 빈 팔레트 적치장만 남았습니다. 하역·교체·출고·출하 대기·Rack_m 하차 위치는 로봇/지게차/AMR 설정의 정차 위치로 지정합니다.",
   robotRole: "로봇 작업입니다.\n적재: 입하 팔레트 박스를 컨베이어에 올림(미검수품 → 스캐너)\n하역: 스캔 끝난 박스를 등급(정상/불량)별 팔레트에 쌓음.",
+  robotModel: "로봇 팔 모델입니다.\n기본: RobotArm.glb\n데모: src/demo/models/RobotArm.glb (시험용)",
   robotPedestal: "로봇 아래 받침대입니다. 로봇 팔은 받침대의 설치점 위에 놓입니다.\n없음: 바닥에 설치\n베이스: 로봇 베이스(robot_base) 위, 약 1.19 m\n플레이스: 작업대(robot_arm_place) 위, 약 1.20 m",
   inboundUnit: "입하 단위입니다.\n박스: 박스가 컨베이어 위에 생성\n팔레트: 적재 팔레트가 끝까지 와서 빈 상단 AMR이 받아 갑니다.",
   amrRole: "AMR 역할입니다.\n팔레트 AMR: 입하/출고 팔레트 운반\n셔틀 AMR: 팔레트를 실은 채 순환(적재→교체)\n출하 AMR: 출하 컨베이어 앞에서 팔레트를 받아 밀어 넣음",

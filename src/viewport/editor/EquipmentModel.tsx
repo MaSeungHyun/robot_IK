@@ -10,6 +10,7 @@ import { STREAM_CONFIG } from "@/constants/simulation";
 import { Door } from "@/models/Door";
 import { Pallet } from "@/models/Pallet";
 import { RobotPedestal, RobotPreview } from "@/models/Robot";
+import { demoRobotArmUrl } from "@/constants/modelAssets";
 import { pedestalYawOffset } from "@/domain/layout/robotPedestals";
 import { FloorRoom } from "@/models/Room";
 import type { SceneEquipment } from "@/types/layout";
@@ -19,7 +20,7 @@ import ConveyorExtensionControls from "@/viewport/editor/ConveyorExtensionContro
 export default function EquipmentModel({ object }: { object: SceneEquipment }) {
   switch (object.kind) {
     case "robot":
-      return <><RobotPreview /><EditorRobotPedestal id={object.id} /></>;
+      return <><EditorRobotPreview id={object.id} /><EditorRobotPedestal id={object.id} /></>;
 
     case "pallet":
       return <PalletModel id={object.id} />;
@@ -65,6 +66,11 @@ export default function EquipmentModel({ object }: { object: SceneEquipment }) {
       return <StackerCrane id={object.id} />;
 
   }
+}
+
+function EditorRobotPreview({ id }: { id: string }) {
+  const demo = useSceneStore((state) => state.settings[id]?.robotModel === "demo");
+  return <RobotPreview modelUrl={demo ? demoRobotArmUrl : undefined} />;
 }
 
 /** Floors, walls and roof are not link targets: they ignore pointer rays while link mode is on. */
