@@ -2,7 +2,7 @@ import { migrateRobotArmPlace } from "@/domain/layout/placeMigration";
 import { migrateFactoryShell } from "@/domain/layout/factoryShellMigration";
 import { create } from "zustand";
 import { migrateTemplateDocks } from "@/domain/layout/dockMigration";
-import { isCranePortRole, isRailInOutRole } from "../types/layout";
+import { isRailInOutRole, migrateConveyorRole } from "../types/layout";
 import type { EquipmentKind,EquipmentPose,SceneEquipment,EquipmentSettings,ConveyorTurn,FloorSize } from "../types/layout";
 import { DEFAULT_LAYOUT,ROBOT_REACH_MAX,SIMULATOR_CONFIG as C,EDITOR_HISTORY_LIMIT,FLOOR_CONFIG } from "../constants/simulatorLayout";
 import { useSimulationStore } from "./useSimulationStore";
@@ -11,7 +11,7 @@ import { validateScene } from "@/domain/amr/navigation/sceneValidation";
 import { beltConnections,extendBelt } from "@/domain/conveyor/conveyorLayout";
 import { lineConveyorIds,lineScannerIds,scannerExtension,scannerOutletTaken } from "@/domain/conveyor/scannerBelt";
 import { RAIL_IN_OUT_LENGTH } from "@/constants/conveyorLayoutConfig";
-import { CRANE_CONVEYOR, snapCraneConveyorLength } from "@/constants/craneConveyor";
+import { snapRailInOutLength } from "@/constants/railInOutConveyor";
 import { SCENE_TEMPLATES } from "@/constants/sceneTemplates";
 import type { SceneTemplate, TemplateCamera, TemplateLighting, TemplateProp } from "@/types/sceneTemplate";
 import { placementDefaults } from "@/constants/equipmentDefaults";
@@ -80,7 +80,7 @@ const DOOR_DEFAULTS:Partial<EquipmentSettings>={doorWidth:DOOR_CONFIG.width,door
 /** Robot reach edits above the arm's max are clamped to ROBOT_REACH_MAX. */
 const clampReach=(values:Partial<EquipmentSettings>)=>values.reach!==undefined&&values.reach>ROBOT_REACH_MAX?{...values,reach:ROBOT_REACH_MAX}:values;
 // Inbound/outbound/ship conveyors without an explicit beltSpeed/speed (templates 04/05) run at DEFAULT_BELT_SPEED (1 m/s); robot pick belts keep the legacy 0.25 m/s.
-export const settingsFor=(kind:EquipmentKind,values?:Partial<EquipmentSettings>|null):EquipmentSettings=>migrateSettings(kind,{...settings(),...(kind==="door"?DOOR_DEFAULTS:{}),...(kind==="conveyor"&&(isRailInOutRole(values?.conveyorRole)||isCranePortRole(values?.conveyorRole))&&values?.beltSpeed===undefined&&values?.speed===undefined?{beltSpeed:DEFAULT_BELT_SPEED}:{}),...values});
+export const settingsFor=(kind:EquipmentKind,values?:Partial<EquipmentSettings>|null):EquipmentSettings=>migrateSettings(kind,{...settings(),...(kind==="door"?DOOR_DEFAULTS:{}),...(kind==="conveyor"&&isRailInOutRole(values?.conveyorRole)&&values?.beltSpeed===undefined&&values?.speed===undefined?{beltSpeed:DEFAULT_BELT_SPEED}:{}),...values});
 /** Doors snap flush to a nearby wall plane (see snapDoorToWall). */
 const snapDoor=(object:SceneEquipment,config:EquipmentSettings|undefined,objects:SceneEquipment[]):SceneEquipment=>object.kind==="door"?{...object,...snapDoorToWall(object,config?.doorWidth??DOOR_CONFIG.width,objects)}:object;
 /** Pallets mounted on any of `amrIds` (they belong to the AMR: deleted / copied with it). */
@@ -112,6 +112,8 @@ interface SceneState{
   /** One undo step: several pose changes (group move). */
   updatePoses:(changes:{id:string;pose:Partial<EquipmentPose>}[])=>void;setPending:(kind:EquipmentKind|null,preset?:Partial<EquipmentSettings>|null)=>void;setTool:(tool:EditorTool)=>void;
   add:(kind:EquipmentKind,pose:Partial<EquipmentPose>&{floor?:FloorSize;elevation?:number})=>void;updateFloor:(id:string,size:Partial<FloorSize>)=>void;updatePose:(id:string,pose:Partial<EquipmentPose>)=>void;updateConveyorLength:(id:string,length:number)=>void;
+  /** Length + centre together (end-handle drag). preview skips undo; commit records one step from the drag start; cancel restores it. */
+  updateConveyorSpan:(id:string,length:number,pose:{x:number;z:number},mode:"preview"|"commit"|"cancel")=>void;
   extendConveyor:(id:string,turn:ConveyorTurn)=>void;
   /** Adds a copy (new id/name, same pose/props/settings) and selects it; returns its id. */
   duplicate:(object:SceneEquipment,settings:EquipmentSettings)=>string|null;
@@ -140,6 +142,8 @@ interface SceneState{
 type SceneSnapshot=Pick<SceneState,"objects"|"settings"|"selected"|"selection"|"nextId"|"links"|"nextLinkId">;
 const snapshot=(state:SceneState):SceneSnapshot=>({objects:state.objects,settings:state.settings,selected:state.selected,selection:state.selection,nextId:state.nextId,links:state.links,nextLinkId:state.nextLinkId});
 const history=(state:SceneState)=>state.editing?{past:[...state.past,snapshot(state)].slice(-EDITOR_HISTORY_LIMIT),future:[]}:{};
+/** Snapshot taken at the start of an end-handle drag so preview updates are not undo steps. */
+let spanDragBase: SceneState | null = null;
 export const useSceneStore=create<SceneState>((set,get)=>({
   past:[],future:[],
   inspected:null,inspect:id=>set(id?{inspected:id,selected:id}:{inspected:null}),
@@ -209,10 +213,9 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       const id=`${kind}-${state.nextId}`,initial:SceneEquipment={...DEFAULT_LAYOUT[kind],...pose,id,kind,name:equipmentAssignedName(kind,{...placementDefaults(kind,state.pending===kind?state.pendingPreset:null),...(state.pending===kind?state.pendingPreset:null)},state.nextId)};
       if(kind==="floor")initial.floor=normalizeFloor(pose.floor)??{width:1,depth:1,wallHeight:0};
       const config=settingsFor(kind,{...placementDefaults(kind,state.pending===kind?state.pendingPreset:null),...(state.pending===kind?state.pendingPreset:null)});
-      // 공장 입하/출하는 rail_in_out.glb 네이티브 길이, 크레인 입출고는 기본 2 m (0.1 m 단위 조절).
-      if(kind==="conveyor"&&!initial.conveyorLength){
-        if(isRailInOutRole(config.conveyorRole))initial.conveyorLength=RAIL_IN_OUT_LENGTH;
-        else if(isCranePortRole(config.conveyorRole))initial.conveyorLength=CRANE_CONVEYOR.defaultLength;
+      // 입고/출고/박스 출하는 rail_in_out.glb 가변 길이 (기본 12 m, 1 m 단위).
+      if(kind==="conveyor"&&!initial.conveyorLength&&isRailInOutRole(config.conveyorRole)){
+        initial.conveyorLength=RAIL_IN_OUT_LENGTH;
       }
       let object=kind==="conveyor"||kind==="scanner"?snapLine(initial,state.objects):kind==="door"?snapDoor(initial,config,state.objects):snapFloor(initial);
       // [pedestal] a robot added over robot_base / robot_arm_place sits on its top face (base: XZ centre).
@@ -256,7 +259,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   extendConveyor:(id,turn)=>{
     const state=get(),source=state.objects.find(o=>o.id===id&&(o.kind==="conveyor"||o.kind==="scanner"));
     if(!state.editing||!source)return;
-    if(source.kind==="conveyor"&&isCranePortRole(state.settings[id]?.conveyorRole))return;
+
     // A scanner extends from its tunnel exit (rail.glb at native length), like a conveyor from its end.
     const scanner=source.kind==="scanner";
     if(scanner?scannerOutletTaken(source,state.objects):beltConnections(state.objects).next.has(id))return;
@@ -274,9 +277,33 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   updateConveyorLength:(id,length)=>{
     const state=get(),object=state.objects.find(o=>o.id===id);
     if(!state.editing||object?.kind!=="conveyor")return;
-    const next=snapCraneConveyorLength(length);
+    const next=snapRailInOutLength(length);
     if(object.conveyorLength===next)return;
     set({...history(state),objects:state.objects.map(o=>o.id===id?{...o,conveyorLength:next}:o),errors:[]});
+  },
+  updateConveyorSpan:(id,length,pose,mode)=>{
+    const state=get(),object=state.objects.find(o=>o.id===id);
+    if(!state.editing||object?.kind!=="conveyor")return;
+    if(mode==="cancel"){
+      const base=spanDragBase; spanDragBase=null;
+      if(base)set({objects:base.objects});
+      return;
+    }
+    const nextLength=snapRailInOutLength(length);
+    const next={...object,conveyorLength:nextLength,x:pose.x,z:pose.z};
+    if(mode==="preview"){
+      if(!spanDragBase)spanDragBase=state;
+      set({objects:state.objects.map(o=>o.id===id?next:o)});
+      return;
+    }
+    const base=spanDragBase??state;
+    spanDragBase=null;
+    const original=base.objects.find(o=>o.id===id);
+    if(original&&Math.abs((original.conveyorLength??0)-nextLength)<1e-8&&Math.abs(original.x-pose.x)<1e-8&&Math.abs(original.z-pose.z)<1e-8){
+      set({objects:base.objects});
+      return;
+    }
+    set({...history(base),objects:base.objects.map(o=>o.id===id?next:o),errors:[]});
   },
   updateFloor:(id,size)=>{
     const state=get(),object=state.objects.find(object=>object.id===id);
@@ -332,13 +359,11 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       objects = objects.map((o) => {
         if (o.kind !== "conveyor" || (o.id !== id && !belts.has(o.id))) return o;
         const role = settings[o.id]?.conveyorRole;
-        if (isCranePortRole(role)) {
-          const wasFactory = Math.abs((o.conveyorLength ?? 0) - RAIL_IN_OUT_LENGTH) < 0.01;
-          return { ...o, conveyorLength: wasFactory ? CRANE_CONVEYOR.defaultLength : snapCraneConveyorLength(o.conveyorLength ?? CRANE_CONVEYOR.defaultLength) };
+        if (isRailInOutRole(role)) {
+          const length = o.conveyorLength != null && o.conveyorLength > 0 ? snapRailInOutLength(o.conveyorLength) : RAIL_IN_OUT_LENGTH;
+          return { ...o, conveyorLength: length };
         }
-        if (isRailInOutRole(role)) return { ...o, conveyorLength: RAIL_IN_OUT_LENGTH };
-        const { conveyorLength: _dropped, ...rest } = o;
-        return rest;
+        return o;
       });
     }
     const links = (values.amrRole !== undefined || values.rackType !== undefined || values.conveyorRole !== undefined)
@@ -379,19 +404,20 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       kind: entry.kind, x: entry.x, z: entry.z, yaw: entry.yaw, conveyorTurn: entry.conveyorTurn,
       ...(entry.conveyorPath ? { conveyorPath: entry.conveyorPath } : {}),
       ...(() => {
-        const role = entry.settings?.conveyorRole;
-        const length = entry.conveyorLength ?? (isCranePortRole(role) ? CRANE_CONVEYOR.defaultLength : isRailInOutRole(role) ? RAIL_IN_OUT_LENGTH : undefined);
+        const role = migrateConveyorRole(entry.settings?.conveyorRole);
+        const length = entry.conveyorLength ?? (isRailInOutRole(role) ? RAIL_IN_OUT_LENGTH : undefined);
         return length ? { conveyorLength: length } : {};
       })(),
       ...(entry.elevation ? { elevation: entry.elevation } : {}),
       ...(entry.floor ? { floor: { ...entry.floor } } : {}),
       id: `${entry.kind}-${index + 1}`, name: equipmentAssignedName(entry.kind, entry.settings, index + 1),
     }));
-    const configs = Object.fromEntries(objects.map((object, index) => [
-      object.id, settingsFor(object.kind, template.equipment[index].settings),
-    ]));
-    const errors = validateScene(objects, configs);
-    if (errors.length) { set({ errors }); return false; }
+    const configs = Object.fromEntries(objects.map((object, index) => {
+      const raw = template.equipment[index].settings;
+      const role = migrateConveyorRole(raw?.conveyorRole);
+      const settings = raw && role !== raw.conveyorRole ? { ...raw, conveyorRole: role } : raw;
+      return [object.id, settingsFor(object.kind, settings)];
+    }));
     // Template links reference equipment by index; invalid or out-of-range / role-mismatched entries are dropped.
     const links: SceneLink[] = [];
     const scene = { objects, settings: configs };
@@ -399,10 +425,12 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       const from = objects[entry.from], to = objects[entry.to];
       if (!from || !to || linkTypeFor(from.kind, to.kind) !== entry.type) continue;
       const candidate = { type: entry.type, from: from.id, to: to.id };
-      if (!isSceneLinkAllowed(candidate, scene)) continue;
+      if (!isSceneLinkAllowed(candidate, { ...scene, links })) continue;
       if (links.some((link) => link.type === entry.type && link.from === from.id && link.to === to.id)) continue;
       links.push({ id: `L-${String(links.length + 1).padStart(3, "0")}`, ...candidate });
     }
+    const errors = validateScene(objects, configs, links);
+    if (errors.length) { set({ errors }); return false; }
     useLinkModeStore.getState().setSource(null);
     set({ ...history(state), props: template.props ?? [], lighting: template.lighting ?? null, camera: template.camera ?? null, demo: template.demo ?? null, objects, settings: configs, links, nextLinkId: links.length + 1, autoConnect: template.autoConnect ?? true, selected: null, inspected: null,
       pending: null, errors: [], nextId: objects.length + 1 });
@@ -413,12 +441,21 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     if(!state.editing)return false;
     const from=state.objects.find(o=>o.id===link.from),to=state.objects.find(o=>o.id===link.to);
     if(!from||!to||!LINK_RULES[link.type]||linkTypeFor(from.kind,to.kind)!==link.type)return false;
-    if(!isSceneLinkAllowed(link,{objects:state.objects,settings:state.settings}))return false;
+    const candidate={...link,id:`L-${String(state.nextLinkId).padStart(3,"0")}`};
+    if(!isSceneLinkAllowed(candidate,{objects:state.objects,settings:state.settings,links:state.links}))return false;
     if(state.links.some(l=>l.type===link.type&&l.from===link.from&&l.to===link.to))return false;
-    set({...history(state),links:[...state.links,{...link,id:`L-${String(state.nextLinkId).padStart(3,"0")}`}],nextLinkId:state.nextLinkId+1});
+    const links=pruneInvalidLinks([...state.links,candidate],{objects:state.objects,settings:state.settings});
+    if(!links.some(l=>l.id===candidate.id))return false;
+    set({...history(state),links,nextLinkId:state.nextLinkId+1});
     return true;
   },
-  removeLink:id=>{const state=get();if(!state.editing||!state.links.some(l=>l.id===id))return;set({...history(state),links:state.links.filter(l=>l.id!==id)});if(useLinkModeStore.getState().selectedLink===id)useLinkModeStore.getState().selectLink(null);},
+  removeLink:id=>{
+    const state=get();
+    if(!state.editing||!state.links.some(l=>l.id===id))return;
+    const remaining=state.links.filter(l=>l.id!==id);
+    set({...history(state),links:pruneInvalidLinks(remaining,{objects:state.objects,settings:state.settings,links:remaining})});
+    if(useLinkModeStore.getState().selectedLink===id)useLinkModeStore.getState().selectLink(null);
+  },
   example:()=>{
     if (!get().editing) get().edit();
     get().loadTemplate(SCENE_TEMPLATES[1]);

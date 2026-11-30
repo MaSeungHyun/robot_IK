@@ -33,7 +33,7 @@ type ArrowKind = keyof typeof CONVEYOR_ARROW_COLORS;
 const arrowMaterials = Object.fromEntries(
   Object.entries(CONVEYOR_ARROW_COLORS).map(([kind, color]) => [kind, new MeshStandardMaterial({ color, roughness: 0.8 })]),
 ) as Record<ArrowKind, MeshStandardMaterial>;
-const arrowKind = (role: ConveyorRole): ArrowKind => (shipsOut(role) ? "outbound" : (role === "inbound" || role === "craneOut") ? "inbound" : "normal");
+const arrowKind = (role: ConveyorRole): ArrowKind => (shipsOut(role) ? "outbound" : role === "inbound" ? "inbound" : "normal");
 /** Flat chevron pointing along +z (belt flow), `size` m wide. */
 function chevron(size: number) {
   const shape = new Shape(), w = size / 2, t = size * 0.22;
@@ -49,8 +49,7 @@ function chevron(size: number) {
   geometry.rotateX(Math.PI / 2);
   return geometry;
 }
-/** craneIn (AMR 이 시작점에 올려 크레인 쪽으로 보냄) 은 출하와 같은 흐름·표시, craneOut 은 입하와 같은 표시. */
-function shipsOut(role: ConveyorRole) { return role === "outbound" || role === "ship" || role === "craneIn"; }
+function shipsOut(role: ConveyorRole) { return role === "outbound" || role === "ship"; }
 const arrowGeometry = chevron(C.beltWidth * 0.55);
 const arrowTemplates = new Map<string, Group>();
 /**
@@ -63,6 +62,7 @@ export function conveyorArrows(turn: ConveyorTurn = "straight", role: ConveyorRo
   let group = arrowTemplates.get(key);
   if (group) return group;
   group = new Group();
+  group.userData.noOutline = true;
   const material = arrowMaterials[arrowKind(role)];
   const top = C.height + 0.008;
   const length = turn === "straight" ? C.length : beltLength({ x: 0, z: 0, yaw: 0, conveyorTurn: turn });
@@ -86,20 +86,48 @@ export function conveyorArrows(turn: ConveyorTurn = "straight", role: ConveyorRo
  * used for glb belts (rail_in_out.glb straight, rail_c / rail.001 splines). New group per call (cheap, few meshes).
  */
 export function flowArrows(length: number, top: number, role: ConveyorRole, at: (s: number) => { x: number; z: number; yaw: number }) {
+  const group = createPooledFlowArrows(role);
+  layoutPooledFlowArrows(group, length, top, at);
+  return group;
+}
+
+/** Enough marks for a 24 m belt at one chevron per 4 m, plus a little headroom. */
+const FLOW_ARROW_POOL = 12;
+
+/** Reusable arrow meshes (shared geometry/material). Layout updates position/visibility only. */
+export function createPooledFlowArrows(role: ConveyorRole) {
   const group = new Group(), material = arrowMaterials[arrowKind(role)];
-  const count = Math.max(1, Math.round(length / 4));
-  for (let i = 0; i < count; i++) {
-    const p = at((length * (i + 0.5)) / count), mark = new Mesh(arrowGeometry, material);
-    mark.position.set(p.x, top, p.z);
-    mark.rotation.y = p.yaw;
+  // Editor flow marks are overlays, not part of the equipment silhouette.
+  group.userData.noOutline = true;
+  for (let i = 0; i < FLOW_ARROW_POOL; i++) {
+    const mark = new Mesh(arrowGeometry, material);
+    mark.visible = false;
+    mark.userData.noOutline = true;
     group.add(mark);
   }
   return group;
 }
+
+/** Reposition a pooled arrow group for a new length. No geometry allocation. */
+export function layoutPooledFlowArrows(group: Group, length: number, top: number, at: (s: number) => { x: number; z: number; yaw: number }) {
+  const count = Math.max(1, Math.round(length / 4));
+  const children = group.children;
+  for (let i = 0; i < children.length; i++) {
+    const mark = children[i];
+    if (i < count) {
+      const p = at((length * (i + 0.5)) / count);
+      mark.visible = true;
+      mark.position.set(p.x, top, p.z);
+      mark.rotation.y = p.yaw;
+    } else {
+      mark.visible = false;
+    }
+  }
+}
 /** Outbound (출하) belt markings on a straight rail.glb (the rail itself is untouched): red side stripes and the AMR transfer pad. */
 function roleAccents(role: ConveyorRole, template: Group) {
   const half = C.length / 2, top = C.height + 0.008;
-  if (role !== "outbound" && role !== "craneIn") return;
+  if (role !== "outbound") return;
   for (const side of [-1, 1]) {
     const stripe = new Mesh(new BoxGeometry(0.06, 0.02, C.length * 0.96), accentMaterial);
     stripe.position.set(side * (C.width / 2 - 0.03), top, 0);
@@ -224,7 +252,7 @@ function ribbon(turn: ConveyorTurn, width: number, depth: number) {
 }
 /** Immutable shared geometry/materials: clones only retain independent transforms. */
 export function conveyorTemplate(turn: ConveyorTurn = "straight", rail?: Object3D, role: ConveyorRole = "box") {
-  const accented = turn === "straight" && (role === "outbound" || role === "craneIn");
+  const accented = turn === "straight" && role === "outbound";
   const key = `${turn === "straight" && rail ? "rail" : rail ? `${turn}:rail` : turn}${accented ? `:${role}` : ""}`;
   let template = templates.get(key);
   if (template) return template;

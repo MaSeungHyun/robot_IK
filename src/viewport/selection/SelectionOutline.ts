@@ -67,11 +67,13 @@ export class SelectionOutline {
   readonly maskScene = new Scene();
 
   private selected: string | null = null;
-  /** Non-instanced meshes of the selection (scanner, door, AMR lamps, skinned parts), re-collected periodically. */
+  /** Non-instanced meshes of the selection (scanner, door, AMR lamps, skinned parts). */
   private direct: Mesh[] = [];
   private directAge = 0;
-  /** Frames until the next non-instanced rescan; 0 = scan on the next sync (right after a selection change). */
+  /** Frames until the next full-scene find; 0 = scan on the next sync (right after a selection change). */
   private directInterval = 0;
+  /** Selected equipment roots from the last full find; walked every frame so newly visible tiles join the mask. */
+  private selectedRoots: Object3D[] = [];
   private proxies = new Map<Mesh, Mesh>();
   /**
    * Proxy geometry per source geometry, kept across deselect / reselect so selecting again does not clone
@@ -114,6 +116,7 @@ export class SelectionOutline {
       this.selected = key;
       this.directAge = 0;
       this.directInterval = 0;
+      this.selectedRoots = [];
     }
     if (!key) return;
 
@@ -123,12 +126,15 @@ export class SelectionOutline {
 
     for (const proxy of this.proxies.values()) proxy.visible = false;
     for (const id of ids) instances.forEachSelected(id, this.add);
-    // Equipment that is not instanced at all (scanner, door) or partly (AMR lamps, skinned meshes).
+    // Full-scene find is periodic (late-loaded meshes). Visibility under the selected
+    // roots is re-collected every frame so pool tiles that turn visible mid-drag join the mask.
     if (++this.directAge > this.directInterval) {
-      this.collectDirect(ids);
+      this.collectDirect(ids, true);
       this.directInterval = this.directInterval
         ? Math.min(this.directInterval * 2, DIRECT_RESCAN_MAX_FRAMES)
         : DIRECT_RESCAN_FIRST_FRAMES;
+    } else {
+      this.collectDirect(ids, false);
     }
     for (const mesh of this.direct) if (mesh.visible && mesh.parent) this.add(mesh);
     for (const [source, proxy] of this.proxies)
@@ -159,10 +165,8 @@ export class SelectionOutline {
    * hidden (visible=false) and skipped; helper overlays tagged `userData.noOutline` and transparent
    * meshes (range discs, beams) are skipped; nested objects with another sceneId are not descended.
    */
-  private collectDirect(ids: readonly string[]) {
-    this.directAge = 0;
+  private collectDirect(ids: readonly string[], full: boolean) {
     this.direct = [];
-    if (!this.sceneRoot) return;
     const wanted = new Set(ids);
     const collect = (node: Object3D, id: string) => {
       if (!node.visible || node.userData.noOutline) return;
@@ -172,10 +176,22 @@ export class SelectionOutline {
       }
       for (const child of node.children) collect(child, id);
     };
+    if (!full && this.selectedRoots.length) {
+      for (const root of this.selectedRoots) {
+        if (!root.parent || !root.visible) continue;
+        const id = root.userData.sceneId as string | undefined;
+        if (id && wanted.has(id) && !root.userData.cargo) collect(root, id);
+      }
+      if (this.direct.length) return;
+    }
+    if (!this.sceneRoot) return;
+    this.directAge = 0;
+    this.selectedRoots = [];
     const find = (node: Object3D) => {
       if (node === this.root || node === this.maskScene) return;
       const id = node.userData.sceneId as string | undefined;
       if (id && wanted.has(id) && !node.userData.cargo) {
+        this.selectedRoots.push(node);
         collect(node, id);
         return;
       }
@@ -227,6 +243,7 @@ export class SelectionOutline {
     this.clear();
     this.selected = null;
     this.direct = [];
+    this.selectedRoots = [];
     for (const [source, copy] of this.geometries) {
       source.removeEventListener("dispose", this.onSourceDispose);
       copy.dispose();

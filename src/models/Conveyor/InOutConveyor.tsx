@@ -1,18 +1,47 @@
-import { useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { snapRailInOutLength } from "@/constants/railInOutConveyor";
 import { useGLTF } from "@/lib/three/gltfLoader";
-import { flowArrows } from "@/models/Conveyor/conveyorTemplate";
-import { railInOutLength, railInOutModel } from "@/models/Conveyor/glbConveyors";
+import { railInOutUrl } from "@/models/Conveyor/glbConveyors";
+import {
+  createInOutConveyor,
+  layoutInOutConveyor,
+  registerInOutPreview,
+  unregisterInOutPreview,
+} from "@/models/Conveyor/inOutConveyorModel";
 import ConveyorBase from "@/models/Conveyor/ConveyorBase";
 import { beltTop } from "@/models/Conveyor/conveyorGeometry";
+import { createPooledFlowArrows, layoutPooledFlowArrows } from "@/models/Conveyor/conveyorTemplate";
 import { useConveyorRole } from "@/models/Conveyor/useConveyorRole";
 
-/** 입하/출하 straight: rail_in_out.glb at native scale/length (rail.glb when the asset is absent). */
+if (railInOutUrl) useGLTF.preload(railInOutUrl);
+
+const alongBelt = (length: number) => (s: number) => ({ x: 0, z: s - length / 2, yaw: 0 });
+
+/** 입하/출고 straight: rail_in_out.glb 끝단은 고정, 중간은 캐시된 타일을 배치/스케일한다. 길이 변경 시 지오메트리 재생성 없음. */
 export default function InOutConveyor({ url, length, id }: { url: string; length: number; id: string }) {
   const { scene } = useGLTF(url);
-  const model = useMemo(() => railInOutModel(scene), [scene]);
+  const L = snapRailInOutLength(length);
   const role = useConveyorRole(id);
-  // Straight belts flow along local +z (same as rail.glb belts / beltLocalPoint).
-  const arrows = useMemo(() => { const native = railInOutLength(scene); return flowArrows(native, beltTop(model), role, (s) => ({ x: 0, z: s - native / 2, yaw: 0 })); }, [scene, model, role]);
-  useMemo(() => { const native = railInOutLength(scene); if (Math.abs(native - length) > 0.01) console.warn(`[ConveyorBelt] conveyorLength ${length} ≠ rail_in_out.glb native ${native.toFixed(4)} m; model is not stretched`); }, [scene, length]);
+  const model = useMemo(() => createInOutConveyor(scene), [scene]);
+  const arrows = useMemo(() => createPooledFlowArrows(role), [role]);
+  const topRef = useRef(0);
+
+  useLayoutEffect(() => {
+    layoutInOutConveyor(model, L);
+    if (!topRef.current) topRef.current = beltTop(model);
+    layoutPooledFlowArrows(arrows, L, topRef.current, alongBelt(L));
+  }, [model, arrows, L]);
+
+  useEffect(() => {
+    registerInOutPreview(id, {
+      layout(nextLength) {
+        const snapped = layoutInOutConveyor(model, nextLength);
+        const top = topRef.current || (topRef.current = beltTop(model));
+        layoutPooledFlowArrows(arrows, snapped, top, alongBelt(snapped));
+      },
+    });
+    return () => unregisterInOutPreview(id);
+  }, [id, model, arrows]);
+
   return <ConveyorBase model={model} arrows={arrows} />;
 }

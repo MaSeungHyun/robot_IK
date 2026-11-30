@@ -59,6 +59,8 @@ export default function StartupOverlay() {
   const progress = useProgress((state) => state.progress);
   const downloading = useProgress((state) => state.active);
   const item = useProgress((state) => state.item);
+  const loaded = useProgress((state) => state.loaded);
+  const total = useProgress((state) => state.total);
   const settled = useModelsSettled();
   const phase = useWarmupStore((state) => state.phase);
   const warmed = useWarmupStore((state) => state.ready);
@@ -77,9 +79,22 @@ export default function StartupOverlay() {
   const [shown, setShown] = useState(0);
   // After loading completes: fill the bar to 100%, hold it visibly, fade out, then unmount.
   const [closing, setClosing] = useState(false);
+
+  const { label, task: stageTask } = done
+    ? { label: "COMPLETE", task: "READY" }
+    : STAGES[stage];
+  // While downloading, show the file actually being fetched.
+  const file = item ? decodeURIComponent(item.split("?")[0].split("/").pop() ?? "") : "";
+  const task =
+    !done && stage === "download" && file
+      ? total > 0
+        ? `IMPORTING ${file} (${loaded}/${total})`
+        : `IMPORTING ${file}`
+      : stageTask;
+
   useEffect(() => {
-    reportSplashProgress(done ? 100 : shown, done);
-  }, [done, shown]);
+    reportSplashProgress(done ? 100 : shown, done, label, task);
+  }, [done, shown, label, task]);
 
   useEffect(() => {
     if (!done) return;
@@ -106,13 +121,6 @@ export default function StartupOverlay() {
     }, 100);
     return () => clearInterval(id);
   }, [done, stage]);
-
-  const { label, task: stageTask } = done
-    ? { label: "COMPLETE", task: "READY" }
-    : STAGES[stage];
-  // While downloading, show the file actually being fetched.
-  const file = item ? decodeURIComponent(item.split("?")[0].split("/").pop() ?? "") : "";
-  const task = !done && stage === "download" && file ? `IMPORTING ${file}` : stageTask;
 
   const percent = done ? 100 : Math.min(99, Math.floor(shown));
 
@@ -165,9 +173,9 @@ export default function StartupOverlay() {
         </p>
       </div>
       <div className="absolute inset-x-12 bottom-16">
-        <div className="mb-2 flex items-end justify-between text-base tracking-wide">
-          <span className="text-text-primary/90">{label}</span>
-          <span className="tabular-nums tracking-wider text-text-primary/80">
+        <div className="mb-2 flex items-end justify-between gap-4 text-base tracking-wide">
+          <span className="min-w-0 flex-1 truncate text-text-primary/90">{label}</span>
+          <span className="shrink-0 tabular-nums tracking-wider text-text-primary/80">
             {percent}%
           </span>
         </div>
@@ -177,9 +185,9 @@ export default function StartupOverlay() {
             style={{ width: `${done ? 100 : shown}%` }}
           />
         </div>
-        <div className="mt-3 flex justify-between text-text-primary/45">
-          <span className="lowercase">{task}</span>
-          <span>{done ? "" : "PLEASE WAIT"}</span>
+        <div className="mt-3 flex min-h-5 justify-between gap-4 text-text-primary/45">
+          <span className="min-w-0 flex-1 truncate lowercase">{task}</span>
+          <span className="shrink-0">{done ? "" : "PLEASE WAIT"}</span>
         </div>
       </div>
     </div>

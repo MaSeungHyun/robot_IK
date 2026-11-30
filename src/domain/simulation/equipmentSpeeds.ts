@@ -1,7 +1,7 @@
 import { normalizeForkliftTask } from "@/constants/forkliftTask";
 import { STREAM_CONFIG } from "@/constants/simulation";
 import { ROBOT_REACH_MAX, SIMULATOR_CONFIG } from "@/constants/simulatorLayout";
-import type { EquipmentKind, EquipmentSettings } from "@/types/layout";
+import { migrateConveyorRole, type EquipmentKind, type EquipmentSettings } from "@/types/layout";
 
 /** Input limits: no upper caps; interval and AMR speed must be > 0. */
 export const SPEED_LIMITS = {
@@ -94,7 +94,11 @@ function migrateSimplified(kind: EquipmentKind, input: EquipmentSettings): Equip
     if (config.forkliftTask) config.forkliftTask = normalizeForkliftTask(config);
     if (config.forkliftRole === "emptyReturn") config.forkliftRole = "supply";
   }
-  if (kind === "conveyor" && config.conveyorRole === "inbound") config.inboundUnit = "pallet";
+  if (kind === "conveyor") {
+    const role = migrateConveyorRole(config.conveyorRole);
+    if (role !== config.conveyorRole) config.conveyorRole = role;
+    if (config.conveyorRole === "inbound") config.inboundUnit = "pallet";
+  }
   if (kind === "rack") delete config.rackStorage;
   if (kind === "pallet" && (config.capacity === undefined || config.capacity === 40)) config.capacity = 4;
   return config;

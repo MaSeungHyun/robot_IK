@@ -172,7 +172,9 @@ export function createWebGPUOutline(opts: {
       .mul(glow)
       .mul(glowOpacity)
       .add(vec3(coreColor).mul(core));
-    return vec4(sceneColor.rgb.add(add), sceneColor.a);
+    // Keep outline coverage in the alpha so the glow stays visible over grid gaps (scene.a == 0).
+    const coverage = max(glow, core);
+    return vec4(sceneColor.rgb.add(add), max(sceneColor.a, coverage));
   })();
   compositeMaterial.depthTest = false;
   compositeMaterial.depthWrite = false;

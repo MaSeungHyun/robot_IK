@@ -12,8 +12,39 @@ const RELOAD_CHANNEL = 'simulator:reload-ignoring-cache'
 /** electron/main.cjs 의 PROGRESS_CHANNEL 과 같아야 한다 */
 const PROGRESS_CHANNEL = 'simulator:splash-progress'
 
+/** electron/main.cjs 의 GET_PROGRESS_CHANNEL 과 같아야 한다 */
+const GET_PROGRESS_CHANNEL = 'simulator:get-splash-progress'
+
 /** electron/main.cjs 의 POWER_SAVE_CHANNEL 과 같아야 한다 */
 const POWER_SAVE_CHANNEL = 'simulator:set-power-save'
+
+/** electron/main.cjs 의 OPEN_WORKSPACE_CHANNEL 과 같아야 한다 */
+const OPEN_WORKSPACE_CHANNEL = 'simulator:open-workspace'
+
+/** electron/main.cjs 의 SWITCH_COMPANY_CHANNEL 과 같아야 한다 */
+const SWITCH_COMPANY_CHANNEL = 'simulator:switch-company'
+
+/** electron/main.cjs 의 GET_COMPANY_ID_CHANNEL 과 같아야 한다 */
+const GET_COMPANY_ID_CHANNEL = 'simulator:get-company-id'
+
+/** electron/main.cjs 의 COMPANY_ID_ARG_PREFIX 와 같아야 한다 */
+const COMPANY_ID_ARG_PREFIX = '--simulator-company='
+
+function isCompanyId(value) {
+  return value === 'grapicar' || value === 'hyundai-wia'
+}
+
+const SPLASH_STATUS_MAX = 80
+const SPLASH_DETAIL_MAX = 120
+
+function parseSplashText(value, maxLength) {
+  if (typeof value !== 'string') return undefined
+
+  const text = value.replace(/\s+/g, ' ').trim()
+  if (!text) return undefined
+
+  return text.slice(0, maxLength)
+}
 
 function parseSplashProgress(payload) {
   if (!payload || typeof payload !== 'object') return null
@@ -23,9 +54,33 @@ function parseSplashProgress(payload) {
 
   const done = Boolean(payload.done)
   const percent = Math.max(0, Math.min(100, raw))
+  const status = parseSplashText(payload.status, SPLASH_STATUS_MAX)
+  const detail = parseSplashText(payload.detail, SPLASH_DETAIL_MAX)
 
   // 로딩이 끝나기 전에는 100%를 보여 주지 않는다
-  return { percent: done ? 100 : Math.min(percent, 99), done }
+  const parsed = { percent: done ? 100 : Math.min(percent, 99), done }
+  if (status) parsed.status = status
+  if (detail) parsed.detail = detail
+  return parsed
+}
+
+function readArgCompanyId() {
+  const arg = process.argv.find((value) => typeof value === 'string' && value.startsWith(COMPANY_ID_ARG_PREFIX))
+  if (!arg) return null
+  const companyId = arg.slice(COMPANY_ID_ARG_PREFIX.length)
+  return isCompanyId(companyId) ? companyId : null
+}
+
+function getCompanyId() {
+  const fromArg = readArgCompanyId()
+  if (fromArg) return fromArg
+
+  try {
+    const value = ipcRenderer.sendSync(GET_COMPANY_ID_CHANNEL)
+    return isCompanyId(value) ? value : null
+  } catch {
+    return null
+  }
 }
 
 contextBridge.exposeInMainWorld('electronApp', {
@@ -47,6 +102,15 @@ contextBridge.exposeInMainWorld('electronApp', {
   setSimulationPowerSave: (enabled) => {
     ipcRenderer.send(POWER_SAVE_CHANNEL, Boolean(enabled))
   },
+  /** 로그인 창에서 선택한 회사로 시뮬레이터 창을 연다 */
+  openWorkspace: (companyId) => {
+    if (!isCompanyId(companyId)) return Promise.reject(new Error('Invalid company id'))
+    return ipcRenderer.invoke(OPEN_WORKSPACE_CHANNEL, companyId).then(() => undefined)
+  },
+  /** 시뮬레이터 창을 닫고 로그인 창으로 돌아간다 */
+  switchCompany: () => ipcRenderer.invoke(SWITCH_COMPANY_CHANNEL).then(() => undefined),
+  /** 시뮬레이터 창의 회사 id. preload 인자 또는 메인 프로세스 세션에서 동기적으로 읽는다 */
+  getCompanyId,
   /** 스플래시 창이 메인 창의 진행률을 구독한다 */
   onSplashProgress: (callback) => {
     if (typeof callback !== 'function') return () => {}
@@ -57,6 +121,15 @@ contextBridge.exposeInMainWorld('electronApp', {
     }
 
     ipcRenderer.on(PROGRESS_CHANNEL, handler)
+
+    // 구독 전에 보낸 진행률을 놓치지 않도록, 메인 프로세스의 최신 값을 동기적으로 반영한다
+    try {
+      const latest = parseSplashProgress(ipcRenderer.sendSync(GET_PROGRESS_CHANNEL))
+      if (latest) callback(latest)
+    } catch {
+      // 스플래시가 아니면 메인이 null 을 돌려주거나 채널이 없을 수 있다
+    }
+
     return () => ipcRenderer.removeListener(PROGRESS_CHANNEL, handler)
   },
 })

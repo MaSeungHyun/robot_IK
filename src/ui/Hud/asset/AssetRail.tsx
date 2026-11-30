@@ -5,13 +5,15 @@ import Icon from "@/components/Icon";
 import SideTooltip from "@/components/SideTooltip";
 import { ASSET_PRESETS, thumbnailKey } from "@/constants/assetPresets";
 import type { AssetPreset } from "@/constants/assetPresets";
-import { SCENE_TEMPLATES } from "@/constants/sceneTemplates";
+import { filterCatalogAssetGroups, filterCatalogTemplates } from "@/constants/companyCatalogs";
 import { loadTemplateProgressive } from "@/stores/actions/loadTemplate";
 import { downloadSceneTemplate } from "@/stores/actions/exportSceneTemplate";
 import { useSceneStore, EQUIPMENT_NAMES } from "@/stores/useSceneStore";
 import { useThumbnailStore } from "@/stores/useThumbnailStore";
 import { useLogStore } from "@/stores/useLogStore";
+import { useCompanyStore } from "@/stores/useCompanyStore";
 import type { EquipmentKind } from "@/types/layout";
+import type { SceneTemplate } from "@/types/sceneTemplate";
 import TemplatePreview from "@/ui/Hud/template/TemplatePreview";
 import LogPanel from "@/ui/Hud/log/LogPanel";
 import { cn } from "@/lib/style";
@@ -66,15 +68,18 @@ export default function AssetRail() {
     if (item === "log") setLogOpen((value) => !value);
     else setOpen(open === item ? null : item);
   };
+  const catalog = useCompanyStore((s) => s.catalog);
+  const assetGroups = catalog ? filterCatalogAssetGroups(catalog) : [];
+  const templates = catalog ? filterCatalogTemplates(catalog) : [];
   const items: { id: Item; label: string; icon: string }[] = [
     { id: "templates", label: "템플릿", icon: "LayoutTemplate" },
-    ...ASSET_PRESETS.map(({ kind, icon }) => ({
+    ...assetGroups.map(({ kind, icon }) => ({
       id: kind,
       label: categoryName(kind),
       icon,
     })),
   ];
-  const category = ASSET_PRESETS.find((item) => item.kind === open);
+  const category = assetGroups.find((item) => item.kind === open);
 
   return (
     <div
@@ -139,7 +144,7 @@ export default function AssetRail() {
           ) : null}
         </button>
       </nav>
-      {open === "templates" && <TemplateFlyout onDone={() => setOpen(null)} />}
+      {open === "templates" && <TemplateFlyout templates={templates} onDone={() => setOpen(null)} />}
       {logOpen && (
         <div
           role="region"
@@ -168,13 +173,13 @@ export default function AssetRail() {
   );
 }
 
-function TemplateFlyout({ onDone }: { onDone: () => void }) {
+function TemplateFlyout({ templates, onDone }: { templates: SceneTemplate[]; onDone: () => void }) {
   const clear = useSceneStore((s) => s.clear);
   return (
     <div role="dialog" aria-label="템플릿" data-keeps-shortcuts="" className={cn(flyout, "w-96")}>
       <h2 className="mb-2 text-sm font-semibold text-text-primary">템플릿</h2>
       <div className="grid grid-cols-2 gap-2">
-        {SCENE_TEMPLATES.map((template) => (
+        {templates.map((template) => (
           <button
             key={template.id}
             type="button"

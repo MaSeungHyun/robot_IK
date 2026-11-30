@@ -1,6 +1,7 @@
 import Hud from "@/ui/Hud/index";
 import Viewport from "@/viewport/index";
 import StartupOverlay from "@/ui/Hud/StartupOverlay";
+import CompanyLoginGate from "@/ui/Auth/CompanyLoginGate";
 
 function App() {
   return (
@@ -10,6 +11,7 @@ function App() {
     >
       <Viewport />
       <Hud />
+      <CompanyLoginGate />
       <StartupOverlay />
     </main>
   );

@@ -1,5 +1,6 @@
 import type { EquipmentSettings, SceneEquipment } from "@/types/layout";
 import { isDepalletizer } from "@/domain/robot/robotRole";
+import { isCraneLinkedConveyor } from "@/domain/layout/linkConstraints";
 import type { SceneLink } from "@/types/links";
 import { beltLength, beltPoint } from "@/domain/conveyor/conveyorLayout";
 
@@ -32,15 +33,19 @@ export function validateScene(
     const amr = byId.get(link.from), belt = byId.get(link.to);
     if (amr?.kind === "amr" && settings[amr.id]?.amrRole !== "ship")
       errors.push(`${amr.name}: 출하 연결은 출하 AMR만 할 수 있습니다.`);
-    if (belt?.kind === "conveyor" && settings[belt.id]?.conveyorRole !== "outbound" && settings[belt.id]?.conveyorRole !== "craneIn")
-      errors.push(`${belt?.name ?? "컨베이어"}: 출하 연결은 출하 컨베이어(또는 크레인 입고 컨베이어)만 받을 수 있습니다.`);
+    if (belt?.kind === "conveyor") {
+      const role = settings[belt.id]?.conveyorRole;
+      const craneLinked = isCraneLinkedConveyor(belt.id, links);
+      if (!((role === "outbound" && !craneLinked) || (role === "inbound" && craneLinked)))
+        errors.push(`${belt.name}: 출하 연결은 일반 출고 컨베이어(또는 크레인에 연결된 입고 컨베이어)만 받을 수 있습니다.`);
+    }
   }
 
   // Boxes on a pallet need a depalletizing robot: pallet-inbound lines without one cannot unload.
   const depalletizer = objects.some((o) => o.kind === "robot" && settings[o.id]?.enabled !== false && isDepalletizer(settings[o.id]));
   for (const belt of objects) {
     if (belt.kind !== "conveyor" || settings[belt.id]?.enabled === false) continue;
-    if (settings[belt.id]?.conveyorRole === "inbound" && !depalletizer)
+    if (settings[belt.id]?.conveyorRole === "inbound" && !isCraneLinkedConveyor(belt.id, links) && !depalletizer)
       errors.push(`${belt.name}: 팔레트 AMR이 실어 온 박스는 로봇이 하역해야 합니다 · 스캐너 라인 시작에 하역(depalletize) 로봇을 배치해 주세요.`);
   }
 

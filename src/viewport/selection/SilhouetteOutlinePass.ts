@@ -153,7 +153,10 @@ void main() {
   // Core line from smooth disc coverage instead of a binary dilation: anti-aliased edge, no stair-steps.
   float core = smoothstep(0.0, 0.3, haloAverage(vUv, coreWidth * 1.4, 0.4)) * (1.0 - body);
   vec3 add = glowColor * glow * glowOpacity + coreColor * core;
-  gl_FragColor = vec4(scene.rgb + add, scene.a);
+  // Keep outline coverage in the alpha so the glow is visible over a transparent
+  // clear / grid-gap (scene.a == 0). Otherwise only grid-line pixels show spikes.
+  float coverage = max(glow, core);
+  gl_FragColor = vec4(scene.rgb + add, max(scene.a, coverage));
 }
 `;
 

@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, protocol, powerSaveBlocker } = require('ele
 const path = require('node:path')
 
 const { createSplashWindow } = require('./splashWindow.cjs')
+const { createLoginWindow } = require('./loginWindow.cjs')
 
 protocol.registerSchemesAsPrivileged([
   // fetch · 워커 · wasm · 공개 자산이 배포 exe 안의 dist 에서 그대로 읽히도록 권한을 연다
@@ -47,8 +48,25 @@ const RELOAD_CHANNEL = 'simulator:reload-ignoring-cache'
 /** 메인 창이 스플래시 진행률을 알릴 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const PROGRESS_CHANNEL = 'simulator:splash-progress'
 
+/** 스플래시 창이 최신 진행률을 동기적으로 읽을 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
+const GET_PROGRESS_CHANNEL = 'simulator:get-splash-progress'
+
 /** 시뮬레이션 실행 중 OS가 앱을 절전하지 않게 할 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const POWER_SAVE_CHANNEL = 'simulator:set-power-save'
+
+/** 로그인 창에서 시뮬레이터 창을 열 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
+const OPEN_WORKSPACE_CHANNEL = 'simulator:open-workspace'
+
+/** 시뮬레이터 창에서 로그인 창으로 돌아갈 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
+const SWITCH_COMPANY_CHANNEL = 'simulator:switch-company'
+
+/** 렌더러가 시작 회사 id를 동기적으로 읽을 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
+const GET_COMPANY_ID_CHANNEL = 'simulator:get-company-id'
+
+/** 시뮬레이터 창 preload 에 넘기는 회사 id 인자 접두사 (electron/preload.cjs 와 같아야 한다) */
+const COMPANY_ID_ARG_PREFIX = '--simulator-company='
+
+const COMPANY_IDS = new Set(['grapicar', 'hyundai-wia'])
 
 /**
  * 포커스가 없거나 창이 가려져도 렌더러·타이머가 느려지지 않게 Chromium에 넘기는 스위치.
@@ -79,7 +97,17 @@ for (const flag of DISABLE_BACKGROUND_THROTTLE_SWITCHES) {
 }
 
 let mainWindow = null
+let loginWindow = null
 let splash = null
+
+/** 현재 시뮬레이터 창에 전달된 회사 id. 로그인 화면에서는 null */
+let activeCompanyId = null
+
+/** 숨은 시뮬레이터 창을 로딩 중이면 true */
+let workspaceOpening = false
+
+/** 로그인↔시뮬레이터 전환 중이면 true. 창이 잠깐 없어도 앱이 종료되지 않게 한다 */
+let transitioning = false
 
 /** 시뮬레이션이 실행 중일 때 쓰는 prevent-app-suspension 토큰. 없으면 null. */
 let powerSaveId = null
@@ -97,13 +125,43 @@ function setSimulationPowerSave(enabled) {
   powerSaveId = null
 }
 
+function isCompanyId(value) {
+  return typeof value === 'string' && COMPANY_IDS.has(value)
+}
+
+function isFromWindow(event, window) {
+  return Boolean(
+    window
+    && !window.isDestroyed()
+    && event.sender === window.webContents
+    && event.senderFrame === event.sender.mainFrame,
+  )
+}
+
+function senderWindow(event) {
+  if (isFromWindow(event, mainWindow)) return mainWindow
+  if (isFromWindow(event, loginWindow)) return loginWindow
+  return null
+}
+
+function visibleWindow() {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) return mainWindow
+  if (loginWindow && !loginWindow.isDestroyed() && loginWindow.isVisible()) return loginWindow
+  if (splash && !splash.isDestroyed()) return splash
+  return null
+}
+
+function closeWindow(window) {
+  if (window && !window.isDestroyed()) window.close()
+}
+
 // exe 를 두 번 실행하면 창을 새로 띄우지 않고 이미 켜진 창을 앞으로 가져온다
 const hasInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasInstanceLock) app.quit()
 
 app.on('second-instance', () => {
-  const window = mainWindow && mainWindow.isVisible() ? mainWindow : splash
+  const window = visibleWindow()
   if (!window || window.isDestroyed()) return
 
   if (window.isMinimized()) window.restore()
@@ -129,6 +187,18 @@ function clearReadyFallback() {
   }
 }
 
+const SPLASH_STATUS_MAX = 80
+const SPLASH_DETAIL_MAX = 120
+
+function parseSplashText(value, maxLength) {
+  if (typeof value !== 'string') return undefined
+
+  const text = value.replace(/\s+/g, ' ').trim()
+  if (!text) return undefined
+
+  return text.slice(0, maxLength)
+}
+
 function parseSplashProgress(payload) {
   if (!payload || typeof payload !== 'object') return null
 
@@ -137,18 +207,37 @@ function parseSplashProgress(payload) {
 
   const done = Boolean(payload.done)
   const percent = Math.max(0, Math.min(100, raw))
+  const status = parseSplashText(payload.status, SPLASH_STATUS_MAX)
+  const detail = parseSplashText(payload.detail, SPLASH_DETAIL_MAX)
 
   // 로딩이 끝나기 전에는 100%를 보여 주지 않는다
-  return { percent: done ? 100 : Math.min(percent, 99), done }
+  const parsed = { percent: done ? 100 : Math.min(percent, 99), done }
+  if (status) parsed.status = status
+  if (detail) parsed.detail = detail
+  return parsed
+}
+
+function isBootstrapSplashStatus(status) {
+  return !status
+    || status === 'INITIALIZING WORKSPACE'
+    || status === 'PREPARING LOGIN SCREEN'
+    || status === 'LOADING PROJECT DATA'
 }
 
 function sendProgressToSplash(payload) {
   if (latestSplashProgress.done || payload.done) {
-    latestSplashProgress = { percent: 100, done: true }
+    latestSplashProgress = {
+      percent: 100,
+      done: true,
+      status: payload.status || latestSplashProgress.status || 'COMPLETE',
+      detail: payload.detail || latestSplashProgress.detail || 'READY',
+    }
   } else {
     latestSplashProgress = {
       percent: Math.max(latestSplashProgress.percent, payload.percent),
       done: false,
+      status: payload.status || latestSplashProgress.status,
+      detail: payload.detail || latestSplashProgress.detail,
     }
   }
 
@@ -164,7 +253,7 @@ function scheduleReadyFallback(window) {
     if (revealed || mainWindow !== window) return
 
     // 실패 한도: 진행 바를 100%까지 보여 준 뒤 메인 창으로 넘긴다
-    sendProgressToSplash({ percent: 100, done: true })
+    sendProgressToSplash({ percent: 100, done: true, status: 'COMPLETE', detail: 'SIMULATOR READY' })
     fallbackHoldTimer = setTimeout(() => {
       fallbackHoldTimer = null
       if (mainWindow === window) markRendererReady()
@@ -172,11 +261,47 @@ function scheduleReadyFallback(window) {
   }, MAIN_READY_FALLBACK_MS)
 }
 
-/** 메인 창이 첫 페인트를 마치고 렌더러도 준비를 알렸을 때만 보여 주고 스플래시를 닫는다 */
+function resetRevealState() {
+  painted = false
+  rendererReady = false
+  revealed = false
+  revealWaiters = []
+  latestSplashProgress = { percent: 0, done: false }
+  clearReadyFallback()
+}
+
+function showSplash() {
+  if (splash && !splash.isDestroyed()) {
+    sendProgressToSplash(latestSplashProgress)
+    if (!splash.isVisible()) {
+      splash.show()
+      splash.focus()
+    }
+    return splash
+  }
+
+  latestSplashProgress = { percent: 0, done: false }
+  const window = createSplashWindow(loadRenderer, lockNavigation)
+  splash = window
+  window.webContents.on('did-finish-load', () => {
+    if (splash === window) sendProgressToSplash(latestSplashProgress)
+  })
+  window.once('closed', () => {
+    if (splash === window) splash = null
+  })
+  return window
+}
+
+function closeSplash() {
+  if (splash && !splash.isDestroyed()) splash.close()
+}
+
+/** 메인 창이 첫 페인트를 마치고 렌더러도 준비를 알렸을 때만 보여 주고 스플래시·로그인 창을 닫는다 */
 function revealMainWindow() {
   if (revealed || !painted || !rendererReady || !mainWindow || mainWindow.isDestroyed()) return
 
   revealed = true
+  workspaceOpening = false
   clearReadyFallback()
   mainWindow.show()
   mainWindow.focus()
@@ -184,7 +309,10 @@ function revealMainWindow() {
   // 숨김 상태 로딩용으로 껐던 백그라운드 스로틀링을 원래대로 되돌린다
   mainWindow.webContents.setBackgroundThrottling(true)
 
-  if (splash && !splash.isDestroyed()) splash.close()
+  closeSplash()
+  const login = loginWindow
+  loginWindow = null
+  closeWindow(login)
 
   for (const resolve of revealWaiters) resolve()
   revealWaiters = []
@@ -208,11 +336,13 @@ function devServerUrl() {
   return url
 }
 
-/** 메인 창과 스플래시 창이 같은 렌더러를 쓴다. 스플래시는 ?splash=1 로 구분한다 */
-function loadRenderer(window, isSplash = false) {
+/** 메인·로그인·스플래시 창이 같은 렌더러를 쓴다. 쿼리로 창 종류와 회사 id를 구분한다 */
+function loadRenderer(window, options = {}) {
   const devUrl = devServerUrl()
   const url = devUrl ?? new URL('simulator://app/')
-  if (isSplash) url.searchParams.set('splash', '1')
+  if (options.splash) url.searchParams.set('splash', '1')
+  if (options.window) url.searchParams.set('window', options.window)
+  if (options.companyId) url.searchParams.set('company', options.companyId)
 
   return window.loadURL(url.href)
 }
@@ -222,7 +352,81 @@ function lockNavigation(window) {
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 }
 
+function createLoginWindowAndShow() {
+  if (loginWindow && !loginWindow.isDestroyed()) {
+    if (loginWindow.isMinimized()) loginWindow.restore()
+    if (loginWindow.isVisible()) {
+      loginWindow.focus()
+      closeSplash()
+      return Promise.resolve()
+    }
+
+    return new Promise((resolve) => {
+      const window = loginWindow
+      const finish = () => {
+        window.removeListener('ready-to-show', onReady)
+        window.removeListener('closed', onClosed)
+        resolve()
+      }
+      const onReady = () => {
+        if (loginWindow === window && !window.isDestroyed()) {
+          window.show()
+          window.focus()
+          closeSplash()
+        }
+        finish()
+      }
+      const onClosed = () => finish()
+      window.once('ready-to-show', onReady)
+      window.once('closed', onClosed)
+    })
+  }
+
+  const window = createLoginWindow()
+  loginWindow = window
+  lockNavigation(window)
+
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (error) => {
+      if (settled) return
+      settled = true
+      if (error) reject(error)
+      else resolve()
+    }
+
+    window.once('ready-to-show', () => {
+      if (loginWindow === window && !window.isDestroyed()) {
+        window.show()
+        window.focus()
+        closeSplash()
+      }
+      finish()
+    })
+
+    window.once('closed', () => {
+      if (loginWindow === window) loginWindow = null
+      finish()
+    })
+
+    sendProgressToSplash({
+      percent: 0,
+      done: false,
+      status: 'PREPARING LOGIN SCREEN',
+      detail: 'LOADING LOGIN WINDOW',
+    })
+
+    loadRenderer(window, { window: 'login' }).catch((error) => {
+      finish(error)
+    })
+  })
+}
+
 async function createMainWindow() {
+  if (!isCompanyId(activeCompanyId)) {
+    throw new Error('Cannot open the simulator window without a company id')
+  }
+
   const isMac = process.platform === 'darwin'
   const window = new BrowserWindow({
     width: 1600,
@@ -248,6 +452,7 @@ async function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      additionalArguments: [`${COMPANY_ID_ARG_PREFIX}${activeCompanyId}`],
       // 포커스가 없거나 가려지거나, 스플래시 동안 숨겨져 있어도 프레임·타이머가 줄어들지 않게 한다
       backgroundThrottling: false,
     },
@@ -255,6 +460,28 @@ async function createMainWindow() {
   mainWindow = window
 
   lockNavigation(window)
+
+  window.webContents.on('did-start-loading', () => {
+    if (mainWindow !== window || revealed || latestSplashProgress.done) return
+    if (!isBootstrapSplashStatus(latestSplashProgress.status)) return
+    sendProgressToSplash({
+      percent: 0,
+      done: false,
+      status: 'LOADING PROJECT DATA',
+      detail: 'LOADING SIMULATOR',
+    })
+  })
+
+  window.webContents.on('did-finish-load', () => {
+    if (mainWindow !== window || revealed || latestSplashProgress.done) return
+    if (!isBootstrapSplashStatus(latestSplashProgress.status)) return
+    sendProgressToSplash({
+      percent: 0,
+      done: false,
+      status: 'LOADING PROJECT DATA',
+      detail: 'READING PROJECT SETTINGS',
+    })
+  })
 
   window.once('ready-to-show', () => {
     painted = true
@@ -267,11 +494,107 @@ async function createMainWindow() {
     setSimulationPowerSave(false)
   })
 
-  await loadRenderer(window)
+  await loadRenderer(window, { companyId: activeCompanyId })
+}
+
+async function startWorkspace(companyId) {
+  if (workspaceOpening && activeCompanyId === companyId) return
+  if (revealed && mainWindow && !mainWindow.isDestroyed() && activeCompanyId === companyId) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+    closeSplash()
+    const login = loginWindow
+    loginWindow = null
+    closeWindow(login)
+    return
+  }
+
+  transitioning = true
+  workspaceOpening = true
+  activeCompanyId = companyId
+  resetRevealState()
+  showSplash()
+  sendProgressToSplash({
+    percent: 0,
+    done: false,
+    status: 'LOADING PROJECT DATA',
+    detail: 'OPENING WORKSPACE',
+  })
+
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const previous = mainWindow
+      mainWindow = null
+      previous.close()
+    }
+
+    await createMainWindow()
+  } catch (error) {
+    workspaceOpening = false
+    activeCompanyId = null
+    closeSplash()
+    if (loginWindow && !loginWindow.isDestroyed()) {
+      if (loginWindow.isMinimized()) loginWindow.restore()
+      loginWindow.show()
+      loginWindow.focus()
+    }
+    throw error
+  } finally {
+    transitioning = false
+  }
+}
+
+async function returnToLogin() {
+  if (transitioning) return
+  if (loginWindow && !loginWindow.isDestroyed() && loginWindow.isVisible() && (!mainWindow || mainWindow.isDestroyed())) {
+    loginWindow.focus()
+    return
+  }
+
+  transitioning = true
+  workspaceOpening = false
+  activeCompanyId = null
+  setSimulationPowerSave(false)
+  clearReadyFallback()
+
+  try {
+    await createLoginWindowAndShow()
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const previous = mainWindow
+      mainWindow = null
+      previous.close()
+    }
+
+    closeSplash()
+    resetRevealState()
+  } finally {
+    transitioning = false
+  }
+}
+
+function start() {
+  resetRevealState()
+  activeCompanyId = null
+  workspaceOpening = false
+  transitioning = false
+
+  showSplash()
+  sendProgressToSplash({
+    percent: 0,
+    done: false,
+    status: 'INITIALIZING WORKSPACE',
+    detail: 'STARTING APPLICATION',
+  })
+  createLoginWindowAndShow().catch((error) => {
+    console.error('Failed to open the login window:', error)
+    app.exit(1)
+  })
 }
 
 ipcMain.handle(READY_CHANNEL, (event) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+  if (!isFromWindow(event, mainWindow)) {
     throw new Error('Unauthorized renderer-ready request')
   }
 
@@ -292,12 +615,13 @@ function parseOverlayHex(value) {
 }
 
 ipcMain.handle(OVERLAY_CHANNEL, (event, options) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+  const window = senderWindow(event)
+  if (!window) {
     throw new Error('Unauthorized title-bar overlay request')
   }
-  if (mainWindow.isDestroyed() || process.platform === 'darwin') return
+  if (window.isDestroyed() || process.platform === 'darwin') return
 
-  mainWindow.setTitleBarOverlay({
+  window.setTitleBarOverlay({
     color: parseOverlayHex(options && options.color) ?? TITLE_BAR_COLOR,
     symbolColor: parseOverlayHex(options && options.symbolColor) ?? TITLE_BAR_SYMBOL_COLOR,
     height: TITLE_BAR_OVERLAY_HEIGHT,
@@ -305,18 +629,17 @@ ipcMain.handle(OVERLAY_CHANNEL, (event, options) => {
 })
 
 ipcMain.handle(RELOAD_CHANNEL, (event) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+  const window = senderWindow(event)
+  if (!window) {
     throw new Error('Unauthorized reload request')
   }
-  if (mainWindow.isDestroyed()) return
+  if (window.isDestroyed()) return
 
   event.sender.reloadIgnoringCache()
 })
 
 ipcMain.on(PROGRESS_CHANNEL, (event, payload) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
-    return
-  }
+  if (!isFromWindow(event, mainWindow)) return
 
   const parsed = parseSplashProgress(payload)
   if (!parsed) return
@@ -324,37 +647,48 @@ ipcMain.on(PROGRESS_CHANNEL, (event, payload) => {
   sendProgressToSplash(parsed)
 })
 
-ipcMain.on(POWER_SAVE_CHANNEL, (event, enabled) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+ipcMain.on(GET_PROGRESS_CHANNEL, (event) => {
+  if (!isFromWindow(event, splash)) {
+    event.returnValue = null
     return
   }
+
+  event.returnValue = latestSplashProgress
+})
+
+ipcMain.on(POWER_SAVE_CHANNEL, (event, enabled) => {
+  if (!isFromWindow(event, mainWindow)) return
 
   setSimulationPowerSave(Boolean(enabled))
 })
 
-function start() {
-  painted = false
-  rendererReady = false
-  revealed = false
-  revealWaiters = []
-  latestSplashProgress = { percent: 0, done: false }
-  clearReadyFallback()
+ipcMain.handle(OPEN_WORKSPACE_CHANNEL, async (event, companyId) => {
+  if (!isFromWindow(event, loginWindow)) {
+    throw new Error('Unauthorized open-workspace request')
+  }
+  if (!isCompanyId(companyId)) {
+    throw new Error('Invalid company id')
+  }
 
-  const window = createSplashWindow(loadRenderer, lockNavigation)
-  splash = window
-  window.webContents.on('did-finish-load', () => {
-    if (splash === window) sendProgressToSplash(latestSplashProgress)
-  })
-  window.once('closed', () => {
-    if (splash === window) splash = null
-  })
+  await startWorkspace(companyId)
+})
 
-  // 스플래시 뒤에서 메인 창을 숨긴 채 함께 로딩한다
-  createMainWindow().catch((error) => {
-    console.error('Failed to open the simulator window:', error)
-    app.exit(1)
-  })
-}
+ipcMain.handle(SWITCH_COMPANY_CHANNEL, async (event) => {
+  if (!isFromWindow(event, mainWindow)) {
+    throw new Error('Unauthorized switch-company request')
+  }
+
+  await returnToLogin()
+})
+
+ipcMain.on(GET_COMPANY_ID_CHANNEL, (event) => {
+  if (!isFromWindow(event, mainWindow) && !isFromWindow(event, loginWindow)) {
+    event.returnValue = null
+    return
+  }
+
+  event.returnValue = isCompanyId(activeCompanyId) ? activeCompanyId : null
+})
 
 app.whenReady().then(() => {
   if (!hasInstanceLock) return
@@ -376,5 +710,6 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
+  if (transitioning || workspaceOpening) return
   if (process.platform !== 'darwin') app.quit()
 })

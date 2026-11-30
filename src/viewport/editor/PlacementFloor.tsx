@@ -12,7 +12,7 @@ import {
 import type { FloorSize } from "@/types/layout";
 import { FloorRoom } from "@/models/Room";
 import { FACTORY_ROOM } from "@/constants/factoryRoom";
-import { isCranePortRole, isRailInOutRole, type EquipmentKind } from "@/types/layout";
+import { isRailInOutRole, type EquipmentKind } from "@/types/layout";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
 import PlacementGhost from "@/viewport/editor/PlacementGhost";
 import ModelErrorBoundary from "@/viewport/models/ModelErrorBoundary";
@@ -25,7 +25,6 @@ import { mountCarrierAt } from "@/domain/layout/palletMount";
 import { AMR_DECK } from "@/constants/cycle";
 import { robotMountAt } from "@/domain/layout/robotPedestals";
 import { RAIL_IN_OUT_LENGTH } from "@/constants/conveyorLayoutConfig";
-import { CRANE_CONVEYOR } from "@/constants/craneConveyor";
 
 const KINDS: readonly EquipmentKind[] = [
   "robot",
@@ -107,11 +106,9 @@ export default function PlacementFloor() {
         const width = (state.pending === "door" ? state.pendingPreset?.doorWidth : undefined) ?? DOOR_CONFIG.width;
         return { ...object, ...snapDoorToWall(object, width, state.objects) };
       }
-      // 공장 입하/출하는 rail_in_out.glb 네이티브 길이, 크레인 입출고는 기본 2 m: add() 와 같은 길이로 스냅·미리보기.
+      // 입고/출고는 rail_in_out.glb 가변 길이 (기본 12 m): add() 와 같은 길이로 스냅·미리보기.
       const role = state.pending === "conveyor" ? state.pendingPreset?.conveyorRole : undefined;
-      const sized = kind === "conveyor" && isRailInOutRole(role) ? { ...object, conveyorLength: RAIL_IN_OUT_LENGTH }
-        : kind === "conveyor" && isCranePortRole(role) ? { ...object, conveyorLength: CRANE_CONVEYOR.defaultLength }
-        : object;
+      const sized = kind === "conveyor" && isRailInOutRole(role) ? { ...object, conveyorLength: RAIL_IN_OUT_LENGTH } : object;
       return kind === "conveyor" || kind === "scanner"
         ? snapLine(sized, state.objects)
         : object;

@@ -16,7 +16,8 @@ import { beltConnections, beltLength } from "@/domain/conveyor/conveyorLayout";
 import { palletFeeds } from "@/domain/cycle/palletFeed";
 import { SPEED_LIMITS } from "@/domain/simulation/equipmentSpeeds";
 import type { ConveyorTurn } from "@/types/layout";
-import { isCranePortRole } from "@/types/layout";
+import { isRailInOutRole } from "@/types/layout";
+import { isCraneLinkedConveyor } from "@/domain/layout/linkConstraints";
 import ConveyorLengthSetting from "@/ui/Hud/equipment/conveyor/ConveyorLengthSetting";
 import ShuttleZoneSetting from "@/ui/Hud/equipment/conveyor/ShuttleZoneSetting";
 import SmoothValue from "@/ui/Hud/equipment/details/_components/SmoothValue";
@@ -43,6 +44,8 @@ export default function ConveyorDetails({ object }: EquipmentDetailProps) {
   const palletUnit = useSceneStore((state) => state.settings[headId]?.conveyorRole === "inbound");
   const settings = useSceneStore((state) => state.settings);
   const links = useSceneStore((state) => state.links);
+  const craneLinked = isCraneLinkedConveyor(object.id, links);
+  const craneLinkedHead = isCraneLinkedConveyor(headId, links);
   // Receiving AMR for pallet infeed: a shuttle AMR with a pallet on its deck, linked (🔗 공급) or parked near the belt end.
   const receiver = useMemo(() => {
     if (!inbound || !palletUnit) return null;
@@ -95,24 +98,27 @@ export default function ConveyorDetails({ object }: EquipmentDetailProps) {
           fallback="box"
           options={[
             { value: "box", label: "박스 투입" },
-            { value: "inbound", label: "입하 (박스 / 팔레트 투입)" },
+            { value: "inbound", label: "입고 (공정 입고 / 크레인 연결 시 크레인 입고)" },
             { value: "fed", label: "로봇 투입 (자동 투입 없음)" },
-            { value: "outbound", label: "출하 · 팔레트 전용 (AMR이 팔레트를 밀어 넣음)" },
+            { value: "outbound", label: "출고 · 팔레트 전용 (공정 출고 / 크레인 연결 시 크레인 출고)" },
             { value: "ship", label: "출하 · 박스 (로봇이 박스를 올림)" },
-            { value: "craneIn", label: "크레인 입고 (랙 옆 P&D, AMR이 시작점에 올림 → 크레인이 끝에서 집음)" },
-            { value: "craneOut", label: "크레인 출고 (랙 옆 P&D, 크레인이 시작점에 내림 → AMR이 가져감)" },
           ]}
-          info="출하 컨베이어 종류: 팔레트 전용은 AMR 상부 롤러가 팔레트째 넘기고(로봇 불필요), 박스는 지게차가 둔 팔레트(또는 AMR 위 팔레트)에서 로봇이 박스를 하나씩 올립니다."
+          info="입고/출고 컨베이어를 스태커 크레인과 연결하면 크레인 입출고(P&D)로 쓰입니다. 출고(팔레트 전용)는 AMR 상부 롤러가 팔레트째 넘기고, 박스 출하는 로봇이 박스를 올립니다."
         />
+        {craneLinked && (
+          <p className="rounded-md border border-sky-400/40 bg-sky-400/10 px-2 py-1 text-[12px] text-sky-200">
+            스태커 크레인 {settings[object.id]?.conveyorRole === "outbound" ? "출고" : "입고"} 전용 (링크됨)
+          </p>
+        )}
         {shipNoRobot && <p style={{ color: "#f59e0b" }}>⚠ 박스 출하 컨베이어에는 로봇이 필요합니다. 로봇이 팔레트에서 박스를 내려 올리도록 컨베이어 옆(도달 거리 안)에 로봇을 배치하세요.</p>}
-        {noRobot && <p style={{ color: "#f59e0b" }}>⚠ 입하 흐름에 로봇이 없습니다. 입하 박스·팔레트는 반드시 로봇을 거쳐야 합니다. 로봇을 배치하고 연결하세요.</p>}
-        {inbound && palletUnit && (
+        {noRobot && !craneLinkedHead && <p style={{ color: "#f59e0b" }}>⚠ 입하 흐름에 로봇이 없습니다. 입하 박스·팔레트는 반드시 로봇을 거쳐야 합니다. 로봇을 배치하고 연결하세요.</p>}
+        {inbound && palletUnit && !craneLinkedHead && (
           <p style={{ color: receiver ? undefined : "#f59e0b" }}>
             {receiver ? `받는 AMR: ${receiver.name} (셔틀)` : amrCount ? `받는 AMR: 🔗 연결 AMR 우선, 없으면 가장 가까운 빈 AMR (${amrCount}대 대상)` : "⚠ 받을 AMR이 없습니다. 팔레트는 스토퍼에서 대기합니다. AMR을 🔗 공급으로 연결하거나 배치하세요."}
           </p>
         )}
-        {inbound && palletUnit && <ShuttleZoneSetting id={headId} />}
-        {incoming ? <p>앞 구간에서 넘어오는 박스를 이송합니다.</p> : (
+        {inbound && palletUnit && !craneLinkedHead && <ShuttleZoneSetting id={headId} />}
+        {incoming ? <p>앞 구간에서 넘어오는 박스를 이송합니다.</p> : craneLinkedHead ? null : (
           <>
             <EquipmentToggleSetting id={headId} field="autoSpawn" label="자동 생성" fallback />
             {autoSpawn !== false && (
@@ -129,7 +135,7 @@ export default function ConveyorDetails({ object }: EquipmentDetailProps) {
           </>
         )}
         <EquipmentToggleSetting id={headId} field="stopper" label="스토퍼 (라인 끝 정지)" fallback />
-        {isCranePortRole(settings[object.id]?.conveyorRole) && <ConveyorLengthSetting id={object.id} />}
+        {isRailInOutRole(settings[object.id]?.conveyorRole) && <ConveyorLengthSetting id={object.id} />}
         <EquipmentEnabledSetting id={headId} />
       </DetailSection>
     }>

@@ -1,4 +1,4 @@
-import { resolveLink } from "@/types/links";
+import { resolveLink, type SceneLink } from "@/types/links";
 import { isForkliftRole, type EquipmentSettings, type SceneEquipment } from "@/types/layout";
 import { isSceneLinkAllowed } from "@/domain/layout/linkConstraints";
 
@@ -7,7 +7,7 @@ import { isSceneLinkAllowed } from "@/domain/layout/linkConstraints";
  * still names the pallet (e.g. `deliver` pallet -> dock, which the simulator reads), but every editor surface shows and
  * edits it through the AMR. Unmounted pallets keep their own links.
  */
-type Scene = { objects: readonly SceneEquipment[]; settings: Record<string, EquipmentSettings | undefined> };
+type Scene = { objects: readonly SceneEquipment[]; settings: Record<string, EquipmentSettings | undefined>; links?: readonly SceneLink[] };
 
 export function mountedCarrier(id: string, { objects, settings }: Scene) {
   const on = settings[id]?.mountedOn;
@@ -30,7 +30,7 @@ export function resolveOwnedLink(a: SceneEquipment, b: SceneEquipment, scene: Sc
   for (const x of ownedLinkEnds(a.id, scene))
     for (const y of ownedLinkEnds(b.id, scene)) {
       if (x === y || linkOwner(x, scene) === linkOwner(y, scene)) continue;
-      const link = orientHandoff(orientEmptyReturn(resolveLink(byId.get(x)!, byId.get(y)!), byId, scene), byId, scene);
+      const link = orientCranePort(orientHandoff(orientEmptyReturn(resolveLink(byId.get(x)!, byId.get(y)!), byId, scene), byId, scene), byId, scene);
       if (link && isSceneLinkAllowed(link, scene)) return link;
     }
   return null;
@@ -44,6 +44,19 @@ function orientHandoff<L extends { type: string; from: string; to: string }>(lin
   const belt = ends.find((o) => o?.kind === "conveyor" && settings[o.id]?.conveyorRole === "outbound");
   if (!amr || !belt) return link;
   return { ...link, type: "handoff", from: amr.id, to: belt.id };
+}
+
+/** Conveyor ↔ stacker crane: inbound = craneInfeed (conveyor → crane), outbound = craneOutfeed (crane → conveyor). */
+function orientCranePort<L extends { type: string; from: string; to: string }>(link: L | null, byId: Map<string, SceneEquipment>, { settings }: Scene): L | null {
+  if (!link || (link.type !== "craneInfeed" && link.type !== "craneOutfeed")) return link;
+  const ends = [byId.get(link.from), byId.get(link.to)];
+  const crane = ends.find((o) => o?.kind === "crane");
+  const belt = ends.find((o) => o?.kind === "conveyor");
+  if (!crane || !belt) return null;
+  const role = settings[belt.id]?.conveyorRole;
+  if (role === "inbound") return { ...link, type: "craneInfeed", from: belt.id, to: crane.id };
+  if (role === "outbound") return { ...link, type: "craneOutfeed", from: crane.id, to: belt.id };
+  return null;
 }
 
 /** emptyReturn between two AMRs: always plain AMR → forklift (pick order does not matter); two forklifts / two AMRs: no link. */

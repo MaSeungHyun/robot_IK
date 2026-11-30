@@ -109,8 +109,9 @@ export type EquipmentSettings={outboundRatio?:number;speed:number;reach:number;c
   /** AGV only: 경로 ? floor waypoints (editor clicks) the AGV follows while it carries Rack_m (bay → drop; reversed on the
    * way back). Empty / absent = the planner picks the route. */
   agvPath?:{x:number;z:number}[];
-  /** Conveyor role (rail.glb as is): "box" spawns boxes (default), "inbound" = 입하 box feed, "fed" = boxes only come from
-   * a depalletizing robot (no spawning), "outbound" = 출하 pallet conveyor (an AMR's top roller hands its pallet over). */
+  /** Conveyor role: "box" spawns boxes (default), "inbound" = 입고, "fed" = boxes only come from
+   * a depalletizing robot (no spawning), "outbound" = 출고 pallet conveyor, "ship" = box outbound.
+   * A stacker-crane link specialises inbound/outbound as crane infeed/outfeed (see isCraneLinkedConveyor). */
   conveyorRole?:ConveyorRole;
   /** Dock role: "ship" = outbound sink (default), "unload" = depalletizing station (a robot unloads the pallet onto a belt).
    * Pallet cycle: "service" = shuttle AMR pallet swap point, "palletSource" = empty pallet stack (infinite),
@@ -124,12 +125,17 @@ export type EquipmentSettings={outboundRatio?:number;speed:number;reach:number;c
   robotModel?:"default"|"demo";
   /** Pedestal turn relative to the robot yaw, degrees (absent = 0: turns with the robot). Visual + pallet footprint only. */
   robotPedestalYaw?:number};
-/** "craneIn" = 크레인 입고 컨베이어 (AMR 이 시작에 팔레트를 넣고 끝에서 크레인이 집음), "craneOut" = 크레인 출고 컨베이어 (크레인이 시작에 내려놓고 끝에서 AMR 이 받음). */
-export type ConveyorRole="box"|"inbound"|"fed"|"outbound"|"ship"|"craneIn"|"craneOut";
-/** Roles drawn with rail_in_out.glb at its native length (공장 입하/출하·박스 출하). 크레인 입출고는 isCranePortRole. */
+/** "inbound" = 입고, "outbound" = 출고. 구버전 "craneIn"/"craneOut" 은 migrateConveyorRole 이 입고/출고로 옮긴다. */
+export type ConveyorRole="box"|"inbound"|"fed"|"outbound"|"ship";
+/** rail_in_out.glb 가변 길이로 그리는 역할 (공장 입하/출하·박스 출하, 크레인에 링크된 입출고 포함). */
 export const isRailInOutRole=(role?:ConveyorRole)=>role==="inbound"||role==="outbound"||role==="ship";
-/** 크레인 입·출고 컨베이어: rail_condition.glb 끝단+롤러를 0.1 m 단위로 조립한다. */
-export const isCranePortRole=(role?:ConveyorRole)=>role==="craneIn"||role==="craneOut";
+/** 구버전 크레인 전용 역할을 입고/출고로 옮긴다. */
+export function migrateConveyorRole(role?: string): ConveyorRole | undefined {
+  if (role === "craneIn") return "inbound";
+  if (role === "craneOut") return "outbound";
+  if (role === "box" || role === "inbound" || role === "fed" || role === "outbound" || role === "ship") return role;
+  return undefined;
+}
 
 /** Forklift role, including the legacy "rack" value saved by older scenes. */
 export const isForkliftRole = (role: string | undefined) => role === "forklift" || role === "rack";

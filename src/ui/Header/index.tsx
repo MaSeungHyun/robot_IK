@@ -10,8 +10,10 @@ import WalkModeButton from "@/viewport/walk/WalkModeButton";
 import logo from "@/assets/images/logo_grapicar@2x.png";
 import { cn } from "@/lib/style";
 import { isElectron } from "@/lib/isElectron";
-import { isMacAppWindow, syncTitleBarOverlay } from "@/lib/appWindow";
+import { isMacAppWindow, switchCompanyWindow, syncTitleBarOverlay } from "@/lib/appWindow";
 import { useEffect } from "react";
+import Badge from "@/components/Badge";
+import { useCompanyStore } from "@/stores/useCompanyStore";
 
 export default function Header() {
   const electron = isElectron();
@@ -75,6 +77,34 @@ function Logo() {
           )}
         />
       </p>
+      <CompanySession />
+    </div>
+  );
+}
+
+function CompanySession() {
+  const catalog = useCompanyStore((state) => state.catalog);
+  const clearCompany = useCompanyStore((state) => state.clearCompany);
+  if (!catalog) return null;
+
+  const handleSwitch = () => {
+    if (switchCompanyWindow()) return;
+    clearCompany();
+  };
+
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <span aria-hidden className="h-4 w-px shrink-0 bg-white/10" />
+      <Badge tone="info" title="현재 회사">
+        {catalog.name}
+      </Badge>
+      <button
+        type="button"
+        onClick={handleSwitch}
+        className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-text-secondary outline-none transition hover:bg-white/10 hover:text-text-primary focus-visible:ring-2 focus-visible:ring-brand-primary"
+      >
+        전환
+      </button>
     </div>
   );
 }

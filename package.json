@@ -47,6 +47,7 @@
       "electron/main.cjs",
       "electron/preload.cjs",
       "electron/splashWindow.cjs",
+      "electron/loginWindow.cjs",
       "electron/icon.ico",
       "!node_modules/**/*"
     ],

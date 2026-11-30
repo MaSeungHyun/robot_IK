@@ -42,7 +42,7 @@ function createSplashWindow(loadRenderer, lockNavigation) {
     splash.once('blur', release)
   })
 
-  Promise.resolve().then(() => loadRenderer(splash, true)).catch((error) => {
+  Promise.resolve().then(() => loadRenderer(splash, { splash: true })).catch((error) => {
     console.error('Failed to open the splash window:', error)
     if (!splash.isDestroyed()) splash.close()
   })

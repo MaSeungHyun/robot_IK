@@ -2,7 +2,7 @@
   "id": "demo-asrs-crane",
   "name": "데모 · 스태커 크레인 + AS/RS 랙",
   "lighting": "factory",
-  "description": "src/demo/models 의 데모 GLB(StackerCrane·Rack·RobotArm)로 만든 시험 배치입니다. 통로 하나(Z축, 길이 16m)를 사이에 두고 10m 높이 AS/RS 랙 4줄(4bay x 7단, 양쪽 2줄씩)이 마주 봅니다. 공장 입하/출하(rail_in_out.glb)와 구분된 크레인 입·출고 컨베이어(rail_condition 끝단, 길이 2 m)를 랙마다 한 대씩 두었습니다. 남쪽 두 랙은 입고(P&D 끝 = 레일 시작), 북쪽 두 랙은 출고(P&D 시작 = 레일 끝)이며, +X 쪽 입고에는 출하 AMR과 서쪽 대기 도크가, +X 쪽 출고 끝에는 수신 AMR이 서 있습니다. 동쪽에는 조립용 로봇 2대와 작업 팔레트가 별도의 작업 셀을 이룹니다. 크레인 구동과 팔레트 입출고 흐름은 아직 구현 전이라 배치·모델·링크 확인용입니다.",
+  "description": "src/demo/models 의 데모 GLB(StackerCrane·Rack·RobotArm)로 만든 시험 배치입니다. 통로 하나(Z축, 길이 16m)를 사이에 두고 10m 높이 AS/RS 랙 4줄(4bay x 7단, 양쪽 2줄씩)이 마주 봅니다. 입하/출고 컨베이어(rail_in_out.glb 가변 길이, 템플릿에서는 2 m)를 스태커 크레인에 연결한 크레인 입·출고를 랙마다 한 대씩 두었습니다. 남쪽 두 랙은 입고(P&D 끝 = 레일 시작), 북쪽 두 랙은 출고(P&D 시작 = 레일 끝)이며, +X 쪽 입고에는 출하 AMR과 서쪽 대기 도크가, +X 쪽 출고 끝에는 수신 AMR이 서 있습니다. 동쪽에는 조립용 로봇 2대와 작업 팔레트가 별도의 작업 셀을 이룹니다. 크레인 구동과 팔레트 입출고 흐름은 아직 구현 전이라 배치·모델·링크 확인용입니다.",
   "equipment": [
     {
       "kind": "crane",
@@ -53,7 +53,7 @@
       "yaw": 0,
       "conveyorLength": 2.0,
       "settings": {
-        "conveyorRole": "craneIn",
+        "conveyorRole": "inbound",
         "autoSpawn": false
       }
     },
@@ -64,7 +64,7 @@
       "yaw": 0,
       "conveyorLength": 2.0,
       "settings": {
-        "conveyorRole": "craneOut",
+        "conveyorRole": "outbound",
         "autoSpawn": false
       }
     },
@@ -75,7 +75,7 @@
       "yaw": 0,
       "conveyorLength": 2.0,
       "settings": {
-        "conveyorRole": "craneIn",
+        "conveyorRole": "inbound",
         "autoSpawn": false
       }
     },
@@ -86,7 +86,7 @@
       "yaw": 0,
       "conveyorLength": 2.0,
       "settings": {
-        "conveyorRole": "craneOut",
+        "conveyorRole": "outbound",
         "autoSpawn": false
       }
     },

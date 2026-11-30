@@ -16,6 +16,7 @@ import { FloorRoom } from "@/models/Room";
 import type { SceneEquipment } from "@/types/layout";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
 import ConveyorExtensionControls from "@/viewport/editor/ConveyorExtensionControls";
+import ConveyorLengthHandles from "@/viewport/editor/ConveyorLengthHandles";
 
 export default function EquipmentModel({ object }: { object: SceneEquipment }) {
   switch (object.kind) {
@@ -30,6 +31,7 @@ export default function EquipmentModel({ object }: { object: SceneEquipment }) {
         <>
           <ConveyorBelt entity={object} />
           <ConveyorExtensionControls entity={object} />
+          <ConveyorLengthHandles entity={object} />
         </>
       );
 
