@@ -43,8 +43,8 @@ export const ASSET_PRESETS: { kind: EquipmentKind; icon: string; presets: AssetP
       { id: "default", label: "기본", description: "박스를 투입·이송합니다." },
       { id: "inbound", label: "입하", description: "입하 팔레트가 들어와 끝의 AMR로 넘어갑니다.", settings: { conveyorRole: "inbound" }, thumbnail: "conveyor-inbound", image: railInOutImage },
       { id: "outbound", label: "출하", description: "AMR이 넘긴 팔레트를 끝까지 이송해 출하합니다.", settings: { conveyorRole: "outbound" }, thumbnail: "conveyor-outbound", image: railInOutImage },
-      { id: "craneIn", section: "스태커 크레인", label: "크레인 입고", description: "AMR(롤러)이 시작점에 올린 팔레트를 끝으로 이송해 크레인이 집어 갑니다.", settings: { conveyorRole: "craneIn" }, thumbnail: "conveyor-outbound", image: railInOutImage },
-      { id: "craneOut", section: "스태커 크레인", label: "크레인 출고", description: "크레인이 끝에 내린 팔레트를 AMR이 가져갑니다.", settings: { conveyorRole: "craneOut" }, thumbnail: "conveyor-inbound", image: railInOutImage },
+      { id: "craneIn", section: "스태커 크레인", label: "크레인 입고", description: "랙 옆 P&D 컨베이어입니다. AMR이 시작점에 올린 팔레트를 끝으로 보내 크레인이 집어 갑니다. 길이는 0.1 m 단위로 조절합니다.", settings: { conveyorRole: "craneIn" }, thumbnail: "conveyor-craneIn", image: railConditionImage },
+      { id: "craneOut", section: "스태커 크레인", label: "크레인 출고", description: "랙 옆 P&D 컨베이어입니다. 크레인이 시작점에 내린 팔레트를 끝으로 보내 AMR이 가져갑니다. 길이는 0.1 m 단위로 조절합니다.", settings: { conveyorRole: "craneOut" }, thumbnail: "conveyor-craneOut", image: railConditionImage },
       { id: "condition", label: "컨디션", description: "팔레트를 좌우 로봇 리프트로 분배합니다.", kind: "rail", image: railConditionImage },
     ],
   },
@@ -124,15 +124,15 @@ export function objectThumbnailKey(kind: EquipmentKind, settings?: Partial<Equip
   if (kind === "amr" && (settings?.amrRole === "agv" || settings?.amrRole === "shuttle")) return settings.amrRole;
   if (kind === "rack" && settings?.rackType === "mobile") return "rack-mobile";
   if (kind === "rack" && settings?.rackType === "asrs") return "rack-asrs";
-  if (kind === "conveyor" && (settings?.conveyorRole === "ship" || settings?.conveyorRole === "craneIn")) return "conveyor-outbound";
-  if (kind === "conveyor" && settings?.conveyorRole === "craneOut") return "conveyor-inbound";
+  if (kind === "conveyor" && settings?.conveyorRole === "ship") return "conveyor-outbound";
+  if (kind === "conveyor" && (settings?.conveyorRole === "craneIn" || settings?.conveyorRole === "craneOut")) return settings.conveyorRole === "craneIn" ? "conveyor-craneIn" : "conveyor-craneOut";
   if (kind === "conveyor" && (settings?.conveyorRole === "inbound" || settings?.conveyorRole === "outbound")) return `conveyor-${settings.conveyorRole}`;
   if (kind === "dock" && settings?.dockRole && settings.dockRole !== "ship") return `dock-${settings.dockRole}`;
   if (kind === "dock") return settings?.dockRole === "unload" ? "dock-unload" : settings?.acceptGrade === "defect" ? "dock-defect" : "dock";
   return kind;
 }
 /** Static images (rendered from the GLB) that win over the baked thumbnail, which may bake the procedural fallback. */
-export const STATIC_THUMBNAILS: Record<string, string> = { agv: agvImage, "rack-mobile": rackMobileImage, "conveyor-inbound": railInOutImage, "conveyor-outbound": railInOutImage, rail: railConditionImage };
+export const STATIC_THUMBNAILS: Record<string, string> = { agv: agvImage, "rack-mobile": rackMobileImage, "conveyor-inbound": railInOutImage, "conveyor-outbound": railInOutImage, "conveyor-craneIn": railConditionImage, "conveyor-craneOut": railConditionImage, rail: railConditionImage };
 export function thumbnailKey(kind: EquipmentKind, preset: AssetPreset) {
   if (kind === "floor") return null;
   if (preset.thumbnail) return preset.thumbnail;

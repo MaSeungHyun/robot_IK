@@ -2,7 +2,7 @@ import { migrateRobotArmPlace } from "@/domain/layout/placeMigration";
 import { migrateFactoryShell } from "@/domain/layout/factoryShellMigration";
 import { create } from "zustand";
 import { migrateTemplateDocks } from "@/domain/layout/dockMigration";
-import { isRailInOutRole } from "../types/layout";
+import { isCranePortRole, isRailInOutRole } from "../types/layout";
 import type { EquipmentKind,EquipmentPose,SceneEquipment,EquipmentSettings,ConveyorTurn,FloorSize } from "../types/layout";
 import { DEFAULT_LAYOUT,ROBOT_REACH_MAX,SIMULATOR_CONFIG as C,EDITOR_HISTORY_LIMIT,FLOOR_CONFIG } from "../constants/simulatorLayout";
 import { useSimulationStore } from "./useSimulationStore";
@@ -11,6 +11,7 @@ import { validateScene } from "@/domain/amr/navigation/sceneValidation";
 import { beltConnections,extendBelt } from "@/domain/conveyor/conveyorLayout";
 import { lineConveyorIds,lineScannerIds,scannerExtension,scannerOutletTaken } from "@/domain/conveyor/scannerBelt";
 import { RAIL_IN_OUT_LENGTH } from "@/constants/conveyorLayoutConfig";
+import { CRANE_CONVEYOR, snapCraneConveyorLength } from "@/constants/craneConveyor";
 import { SCENE_TEMPLATES } from "@/constants/sceneTemplates";
 import type { SceneTemplate, TemplateCamera, TemplateLighting, TemplateProp } from "@/types/sceneTemplate";
 import { placementDefaults } from "@/constants/equipmentDefaults";
@@ -79,7 +80,7 @@ const DOOR_DEFAULTS:Partial<EquipmentSettings>={doorWidth:DOOR_CONFIG.width,door
 /** Robot reach edits above the arm's max are clamped to ROBOT_REACH_MAX. */
 const clampReach=(values:Partial<EquipmentSettings>)=>values.reach!==undefined&&values.reach>ROBOT_REACH_MAX?{...values,reach:ROBOT_REACH_MAX}:values;
 // Inbound/outbound/ship conveyors without an explicit beltSpeed/speed (templates 04/05) run at DEFAULT_BELT_SPEED (1 m/s); robot pick belts keep the legacy 0.25 m/s.
-export const settingsFor=(kind:EquipmentKind,values?:Partial<EquipmentSettings>|null):EquipmentSettings=>migrateSettings(kind,{...settings(),...(kind==="door"?DOOR_DEFAULTS:{}),...(kind==="conveyor"&&isRailInOutRole(values?.conveyorRole)&&values?.beltSpeed===undefined&&values?.speed===undefined?{beltSpeed:DEFAULT_BELT_SPEED}:{}),...values});
+export const settingsFor=(kind:EquipmentKind,values?:Partial<EquipmentSettings>|null):EquipmentSettings=>migrateSettings(kind,{...settings(),...(kind==="door"?DOOR_DEFAULTS:{}),...(kind==="conveyor"&&(isRailInOutRole(values?.conveyorRole)||isCranePortRole(values?.conveyorRole))&&values?.beltSpeed===undefined&&values?.speed===undefined?{beltSpeed:DEFAULT_BELT_SPEED}:{}),...values});
 /** Doors snap flush to a nearby wall plane (see snapDoorToWall). */
 const snapDoor=(object:SceneEquipment,config:EquipmentSettings|undefined,objects:SceneEquipment[]):SceneEquipment=>object.kind==="door"?{...object,...snapDoorToWall(object,config?.doorWidth??DOOR_CONFIG.width,objects)}:object;
 /** Pallets mounted on any of `amrIds` (they belong to the AMR: deleted / copied with it). */
@@ -110,7 +111,7 @@ interface SceneState{
   updateSettingsMany:(ids:string[],values:Partial<EquipmentSettings>|((config:EquipmentSettings,id:string)=>Partial<EquipmentSettings>))=>number;
   /** One undo step: several pose changes (group move). */
   updatePoses:(changes:{id:string;pose:Partial<EquipmentPose>}[])=>void;setPending:(kind:EquipmentKind|null,preset?:Partial<EquipmentSettings>|null)=>void;setTool:(tool:EditorTool)=>void;
-  add:(kind:EquipmentKind,pose:Partial<EquipmentPose>&{floor?:FloorSize;elevation?:number})=>void;updateFloor:(id:string,size:Partial<FloorSize>)=>void;updatePose:(id:string,pose:Partial<EquipmentPose>)=>void;
+  add:(kind:EquipmentKind,pose:Partial<EquipmentPose>&{floor?:FloorSize;elevation?:number})=>void;updateFloor:(id:string,size:Partial<FloorSize>)=>void;updatePose:(id:string,pose:Partial<EquipmentPose>)=>void;updateConveyorLength:(id:string,length:number)=>void;
   extendConveyor:(id:string,turn:ConveyorTurn)=>void;
   /** Adds a copy (new id/name, same pose/props/settings) and selects it; returns its id. */
   duplicate:(object:SceneEquipment,settings:EquipmentSettings)=>string|null;
@@ -208,8 +209,11 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       const id=`${kind}-${state.nextId}`,initial:SceneEquipment={...DEFAULT_LAYOUT[kind],...pose,id,kind,name:equipmentAssignedName(kind,{...placementDefaults(kind,state.pending===kind?state.pendingPreset:null),...(state.pending===kind?state.pendingPreset:null)},state.nextId)};
       if(kind==="floor")initial.floor=normalizeFloor(pose.floor)??{width:1,depth:1,wallHeight:0};
       const config=settingsFor(kind,{...placementDefaults(kind,state.pending===kind?state.pendingPreset:null),...(state.pending===kind?state.pendingPreset:null)});
-      // 입하/출하 conveyors are rail_in_out.glb at its native length (ConveyorBelt renders it only with conveyorLength).
-      if(kind==="conveyor"&&!initial.conveyorLength&&isRailInOutRole(config.conveyorRole))initial.conveyorLength=RAIL_IN_OUT_LENGTH;
+      // 공장 입하/출하는 rail_in_out.glb 네이티브 길이, 크레인 입출고는 기본 2 m (0.1 m 단위 조절).
+      if(kind==="conveyor"&&!initial.conveyorLength){
+        if(isRailInOutRole(config.conveyorRole))initial.conveyorLength=RAIL_IN_OUT_LENGTH;
+        else if(isCranePortRole(config.conveyorRole))initial.conveyorLength=CRANE_CONVEYOR.defaultLength;
+      }
       let object=kind==="conveyor"||kind==="scanner"?snapLine(initial,state.objects):kind==="door"?snapDoor(initial,config,state.objects):snapFloor(initial);
       // [pedestal] a robot added over robot_base / robot_arm_place sits on its top face (base: XZ centre).
       if(kind==="robot"&&pose.elevation===undefined){const m=robotMountAt(object.x,object.z,true);object={...object,x:m.x,z:m.z,...(m.elevation?{elevation:m.elevation}:{})};}
@@ -252,6 +256,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   extendConveyor:(id,turn)=>{
     const state=get(),source=state.objects.find(o=>o.id===id&&(o.kind==="conveyor"||o.kind==="scanner"));
     if(!state.editing||!source)return;
+    if(source.kind==="conveyor"&&isCranePortRole(state.settings[id]?.conveyorRole))return;
     // A scanner extends from its tunnel exit (rail.glb at native length), like a conveyor from its end.
     const scanner=source.kind==="scanner";
     if(scanner?scannerOutletTaken(source,state.objects):beltConnections(state.objects).next.has(id))return;
@@ -265,6 +270,13 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     if(!object||Object.entries(pose).every(([key,value])=>Math.abs(object[key as keyof EquipmentPose]-value)<1e-8))return;
     const changed={...object,...pose},next=object.kind==="conveyor"||object.kind==="scanner"?snapLine(changed,get().objects):object.kind==="door"?snapDoor(changed,get().settings[id],get().objects):snapFloor(changed);
     set(state=>({...history(state),...applyPalletMounts({objects:state.objects.map(object=>object.id===id?next:object),settings:state.settings},[id]),errors:[]}));
+  },
+  updateConveyorLength:(id,length)=>{
+    const state=get(),object=state.objects.find(o=>o.id===id);
+    if(!state.editing||object?.kind!=="conveyor")return;
+    const next=snapCraneConveyorLength(length);
+    if(object.conveyorLength===next)return;
+    set({...history(state),objects:state.objects.map(o=>o.id===id?{...o,conveyorLength:next}:o),errors:[]});
   },
   updateFloor:(id,size)=>{
     const state=get(),object=state.objects.find(object=>object.id===id);
@@ -316,7 +328,20 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     }
     const settings = pruned.settings ?? nextSettings;
     const baseLinks = pruned.links ?? state.links;
-    const links = (values.amrRole !== undefined || values.rackType !== undefined)
+    if (values.conveyorRole !== undefined) {
+      objects = objects.map((o) => {
+        if (o.kind !== "conveyor" || (o.id !== id && !belts.has(o.id))) return o;
+        const role = settings[o.id]?.conveyorRole;
+        if (isCranePortRole(role)) {
+          const wasFactory = Math.abs((o.conveyorLength ?? 0) - RAIL_IN_OUT_LENGTH) < 0.01;
+          return { ...o, conveyorLength: wasFactory ? CRANE_CONVEYOR.defaultLength : snapCraneConveyorLength(o.conveyorLength ?? CRANE_CONVEYOR.defaultLength) };
+        }
+        if (isRailInOutRole(role)) return { ...o, conveyorLength: RAIL_IN_OUT_LENGTH };
+        const { conveyorLength: _dropped, ...rest } = o;
+        return rest;
+      });
+    }
+    const links = (values.amrRole !== undefined || values.rackType !== undefined || values.conveyorRole !== undefined)
       ? pruneInvalidLinks(baseLinks, { objects, settings })
       : baseLinks;
     set({ ...history(state), ...pruned, objects, links, errors: [] });
@@ -352,7 +377,13 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     const template = migrateFactoryShell(migrateRobotArmPlace(migrateTemplateDocks(source)));
     const objects = template.equipment.map((entry, index) => ({
       kind: entry.kind, x: entry.x, z: entry.z, yaw: entry.yaw, conveyorTurn: entry.conveyorTurn,
-      ...(entry.conveyorPath ? { conveyorPath: entry.conveyorPath } : {}), ...(entry.conveyorLength ? { conveyorLength: entry.conveyorLength } : {}), ...(entry.elevation ? { elevation: entry.elevation } : {}),
+      ...(entry.conveyorPath ? { conveyorPath: entry.conveyorPath } : {}),
+      ...(() => {
+        const role = entry.settings?.conveyorRole;
+        const length = entry.conveyorLength ?? (isCranePortRole(role) ? CRANE_CONVEYOR.defaultLength : isRailInOutRole(role) ? RAIL_IN_OUT_LENGTH : undefined);
+        return length ? { conveyorLength: length } : {};
+      })(),
+      ...(entry.elevation ? { elevation: entry.elevation } : {}),
       ...(entry.floor ? { floor: { ...entry.floor } } : {}),
       id: `${entry.kind}-${index + 1}`, name: equipmentAssignedName(entry.kind, entry.settings, index + 1),
     }));

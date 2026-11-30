@@ -7,7 +7,7 @@ import {
 } from "@react-three/postprocessing";
 import { ToneMappingMode, type EffectComposer as EffectComposerImpl, type SelectiveBloomEffect } from "postprocessing";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { HalfFloatType, Matrix4 } from "three";
 import type { AmbientLight, Camera } from "three";
@@ -22,6 +22,8 @@ import {
 import { SCENE_ENVIRONMENT } from "@/viewport/environment/sceneEnvironmentConfig";
 import { syncComposerExposure } from "@/viewport/environment/applySceneEnvironment";
 import { SilhouetteOutlinePass } from "@/viewport/selection/SilhouetteOutlinePass";
+import { OVERLAY_LAYER } from "@/viewport/overlayLayer";
+import { disposeOverlayWebGL, renderOverlayWebGL } from "@/viewport/renderer/overlayCompositeWebGL";
 
 /** Bloom buffer scale vs the drawing buffer: normal / while the camera moves or playback >= FAST_SPEED. */
 const BLOOM_SCALE = 0.5;
@@ -29,6 +31,10 @@ const BLOOM_SCALE_BUSY = 0.25;
 const FAST_SPEED = 4;
 /** Full-quality bloom comes back after the camera has been still this long (ms). */
 const BLOOM_IDLE_MS = 400;
+/** 본패스(EffectComposer 우선순위 1) 직전에 오버레이 레이어를 끈다. */
+const BEFORE_COMPOSER_PRIORITY = 0.9;
+/** 오버레이 합성 우선순위: 장면·아웃라인(1)과 축 기즈모(2) 뒤. WebGPUFrame의 OVERLAY_PRIORITY와 같다. */
+const OVERLAY_PRIORITY = 3;
 
 function SilhouetteOutlineEffect() {
   const { composer } = useContext(EffectComposerContext);
@@ -49,6 +55,20 @@ export default function PostProcessing({
   toneMapping?: "agx";
 }) {
   const antialias = useViewportSettingsStore(selectAntialias);
+  const raycaster = useThree((state) => state.raycaster);
+  // 오버레이(링크 경로·마크)도 클릭되게 (R3F 레이캐스터 기본은 레이어 0만).
+  useEffect(() => {
+    raycaster.layers.enable(OVERLAY_LAYER);
+  }, [raycaster]);
+  useEffect(() => () => disposeOverlayWebGL(), []);
+  // AgX·블룸 본패스에 오버레이가 섞이지 않게, 컴포저 직전에 레이어를 끈다.
+  useFrame(({ camera }) => {
+    camera.layers.disable(OVERLAY_LAYER);
+  }, BEFORE_COMPOSER_PRIORITY);
+  // WebGPU와 같이: 오버레이를 투명 타깃에 그린 뒤 sRGB로 인코딩해 캔버스에 덧그린다.
+  useFrame(({ gl, scene, camera }) => {
+    renderOverlayWebGL(gl, scene, camera, antialias ? ANTIALIAS_SAMPLES : 0);
+  }, OVERLAY_PRIORITY);
   const bloomEnabled = useViewportSettingsStore(selectBloomEnabled);
   const selection = useContext(selectionContext);
   const warming = usePostWarmup((state) => state.active);

@@ -9,34 +9,38 @@ import { reportSplashProgress, revealAppWindow } from "@/lib/appWindow";
 const STAGES = {
   download: {
     range: [0, 55],
-    label: "LOADING ASSETS",
+    label: "IMPORTING MODELS",
     task: "DOWNLOADING MODELS / TEXTURES",
   },
   parse: {
     range: [55, 62],
-    label: "LOADING SCENE",
-    task: "GEOMETRY / MATERIALS",
+    label: "BUILDING GEOMETRY",
+    task: "PARSING MESHES / MATERIALS",
   },
   shaders: {
     range: [62, 78],
-    label: "LOADING SCENE",
-    task: "SHADER WARMUP / EQUIPMENT",
+    label: "COMPILING SHADERS",
+    task: "EQUIPMENT MATERIALS / PIPELINES",
   },
   lighting: {
     range: [78, 90],
-    label: "LOADING SCENE",
-    task: "SHADER WARMUP / FACTORY LIGHTING / PROPS",
+    label: "COMPILING SHADERS",
+    task: "FACTORY LIGHTING / PROPS",
   },
-  post: { range: [90, 93], label: "LOADING SCENE", task: "POST-PROCESSING" },
+  post: {
+    range: [90, 93],
+    label: "SETTING UP POST-PROCESSING",
+    task: "OUTLINE / EFFECT PASSES",
+  },
   link: {
     range: [93, 96],
-    label: "LOADING SCENE",
+    label: "LINKING PIPELINES",
     task: "FACTORY ASSETS / SHADER LINK",
   },
   thumbnails: {
     range: [96, 100],
-    label: "FINALIZING",
-    task: "BAKING THUMBNAILS",
+    label: "BAKING THUMBNAILS",
+    task: "RENDERING EQUIPMENT PREVIEWS",
   },
 } as const;
 type Stage = keyof typeof STAGES;
@@ -54,6 +58,7 @@ const SPLASH_COMPLETE_HOLD_MS = 400;
 export default function StartupOverlay() {
   const progress = useProgress((state) => state.progress);
   const downloading = useProgress((state) => state.active);
+  const item = useProgress((state) => state.item);
   const settled = useModelsSettled();
   const phase = useWarmupStore((state) => state.phase);
   const warmed = useWarmupStore((state) => state.ready);
@@ -102,9 +107,12 @@ export default function StartupOverlay() {
     return () => clearInterval(id);
   }, [done, stage]);
 
-  const { label, task } = done
+  const { label, task: stageTask } = done
     ? { label: "COMPLETE", task: "READY" }
     : STAGES[stage];
+  // While downloading, show the file actually being fetched.
+  const file = item ? decodeURIComponent(item.split("?")[0].split("/").pop() ?? "") : "";
+  const task = !done && stage === "download" && file ? `IMPORTING ${file}` : stageTask;
 
   const percent = done ? 100 : Math.min(99, Math.floor(shown));
 

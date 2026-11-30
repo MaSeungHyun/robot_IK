@@ -126,8 +126,10 @@ export type EquipmentSettings={outboundRatio?:number;speed:number;reach:number;c
   robotPedestalYaw?:number};
 /** "craneIn" = 크레인 입고 컨베이어 (AMR 이 시작에 팔레트를 넣고 끝에서 크레인이 집음), "craneOut" = 크레인 출고 컨베이어 (크레인이 시작에 내려놓고 끝에서 AMR 이 받음). */
 export type ConveyorRole="box"|"inbound"|"fed"|"outbound"|"ship"|"craneIn"|"craneOut";
-/** Roles drawn with rail_in_out.glb at its native length (입하/출하, 크레인 입출고 컨베이어). */
-export const isRailInOutRole=(role?:ConveyorRole)=>role==="inbound"||role==="outbound"||role==="ship"||role==="craneIn"||role==="craneOut";
+/** Roles drawn with rail_in_out.glb at its native length (공장 입하/출하·박스 출하). 크레인 입출고는 isCranePortRole. */
+export const isRailInOutRole=(role?:ConveyorRole)=>role==="inbound"||role==="outbound"||role==="ship";
+/** 크레인 입·출고 컨베이어: rail_condition.glb 끝단+롤러를 0.1 m 단위로 조립한다. */
+export const isCranePortRole=(role?:ConveyorRole)=>role==="craneIn"||role==="craneOut";
 
 /** Forklift role, including the legacy "rack" value saved by older scenes. */
 export const isForkliftRole = (role: string | undefined) => role === "forklift" || role === "rack";

@@ -1,19 +1,20 @@
 import { useEffect, useMemo } from "react";
 import { useGLTF } from "@/lib/three/gltfLoader";
 import { MODEL } from "@/viewport/models/modelUrls";
-import { isRailInOutRole, type ConveyorTurn } from "@/types/layout";
+import { isCranePortRole, isRailInOutRole, type ConveyorTurn } from "@/types/layout";
 import { buildConveyorGhost } from "@/viewport/editor/ghostModels";
 import { railInOutModel, railInOutUrl } from "@/models/Conveyor/glbConveyors";
+import { buildCraneConveyor } from "@/models/Conveyor/craneConveyorModel";
+import { CRANE_CONVEYOR } from "@/constants/craneConveyor";
+import { railConditionUrl } from "@/constants/modelAssets";
 import { translucentClone } from "@/lib/three/translucentClone";
 import { useSceneStore } from "@/stores/useSceneStore";
 
 export default function ConveyorGhost({ turn = "straight" }: { turn?: ConveyorTurn }) {
-  // A pending 입하/출하 conveyor previews rail_in_out.glb exactly as ConveyorBelt draws it once placed.
-  const inOut = useSceneStore((state) => {
-    const role = state.pending === "conveyor" ? state.pendingPreset?.conveyorRole : undefined;
-    return turn === "straight" && isRailInOutRole(role);
-  });
-  return inOut && railInOutUrl ? <RailInOutGhost url={railInOutUrl} /> : <RailGhost turn={turn} />;
+  const role = useSceneStore((state) => state.pending === "conveyor" ? state.pendingPreset?.conveyorRole : undefined);
+  if (turn === "straight" && isCranePortRole(role) && railConditionUrl) return <CranePortGhost url={railConditionUrl} />;
+  if (turn === "straight" && isRailInOutRole(role) && railInOutUrl) return <RailInOutGhost url={railInOutUrl} />;
+  return <RailGhost turn={turn} />;
 }
 
 function RailGhost({ turn }: { turn: ConveyorTurn }) {
@@ -26,6 +27,13 @@ function RailGhost({ turn }: { turn: ConveyorTurn }) {
 function RailInOutGhost({ url }: { url: string }) {
   const { scene } = useGLTF(url);
   const ghost = useMemo(() => translucentClone(railInOutModel(scene)), [scene]);
+  useEffect(() => ghost.dispose, [ghost]);
+  return <primitive object={ghost.model} dispose={null} />;
+}
+
+function CranePortGhost({ url }: { url: string }) {
+  const { scene } = useGLTF(url);
+  const ghost = useMemo(() => translucentClone(buildCraneConveyor(scene, CRANE_CONVEYOR.defaultLength)), [scene]);
   useEffect(() => ghost.dispose, [ghost]);
   return <primitive object={ghost.model} dispose={null} />;
 }

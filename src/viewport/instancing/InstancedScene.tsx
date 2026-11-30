@@ -33,16 +33,17 @@ function InstanceRenderer({instances}:{instances:SceneInstances}){
   }}/></>;
 }
 /**
- * Orange (LINK_ACTIVE_COLOR) outline set, live every frame: equipment linked to the selection, and in link mode the
- * picked source, everything already linked to it, the valid target under the pointer and the selected link's ends.
- * Selected objects keep their own (sky) outline.
+ * Orange (LINK_ACTIVE_COLOR) outline set, live every frame, but only while Link Mode is on
+ * (`scene.editing && mode.active`). Outside Link Mode the selection keeps its sky-blue outline only.
+ * In Link Mode: equipment linked to the selection, the picked source, everything already linked to
+ * it, the valid target under the pointer, and the selected link's ends.
  */
 function linkOutlineIds(scene:{links:readonly {id:string;from:string;to:string}[];editing:boolean},ids:readonly string[]):string[]{
-  const out=new Set(linkedIds(scene.links,ids)),mode=useLinkModeStore.getState();
-  if(scene.editing&&mode.active){
-    if(mode.source){out.add(mode.source);for(const id of linkedIds(scene.links,[mode.source]))out.add(id);}
-    if(mode.hover)out.add(mode.hover);
-  }
+  const mode=useLinkModeStore.getState();
+  if(!(scene.editing&&mode.active))return [];
+  const out=new Set(linkedIds(scene.links,ids));
+  if(mode.source){out.add(mode.source);for(const id of linkedIds(scene.links,[mode.source]))out.add(id);}
+  if(mode.hover)out.add(mode.hover);
   const link=mode.selectedLink?scene.links.find(l=>l.id===mode.selectedLink):undefined;
   if(link){out.add(link.from);out.add(link.to);}
   for(const id of ids)out.delete(id);

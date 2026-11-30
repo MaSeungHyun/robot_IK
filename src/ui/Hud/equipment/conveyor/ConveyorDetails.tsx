@@ -16,6 +16,8 @@ import { beltConnections, beltLength } from "@/domain/conveyor/conveyorLayout";
 import { palletFeeds } from "@/domain/cycle/palletFeed";
 import { SPEED_LIMITS } from "@/domain/simulation/equipmentSpeeds";
 import type { ConveyorTurn } from "@/types/layout";
+import { isCranePortRole } from "@/types/layout";
+import ConveyorLengthSetting from "@/ui/Hud/equipment/conveyor/ConveyorLengthSetting";
 import ShuttleZoneSetting from "@/ui/Hud/equipment/conveyor/ShuttleZoneSetting";
 import SmoothValue from "@/ui/Hud/equipment/details/_components/SmoothValue";
 import { MOCK_TELEMETRY_CONFIG } from "@/constants/telemetry";
@@ -97,8 +99,8 @@ export default function ConveyorDetails({ object }: EquipmentDetailProps) {
             { value: "fed", label: "로봇 투입 (자동 투입 없음)" },
             { value: "outbound", label: "출하 · 팔레트 전용 (AMR이 팔레트를 밀어 넣음)" },
             { value: "ship", label: "출하 · 박스 (로봇이 박스를 올림)" },
-            { value: "craneIn", label: "크레인 입고 (AMR이 시작점에 올림 → 크레인이 끝에서 집음)" },
-            { value: "craneOut", label: "크레인 출고 (크레인이 끝에 내림 → AMR이 가져감)" },
+            { value: "craneIn", label: "크레인 입고 (랙 옆 P&D, AMR이 시작점에 올림 → 크레인이 끝에서 집음)" },
+            { value: "craneOut", label: "크레인 출고 (랙 옆 P&D, 크레인이 시작점에 내림 → AMR이 가져감)" },
           ]}
           info="출하 컨베이어 종류: 팔레트 전용은 AMR 상부 롤러가 팔레트째 넘기고(로봇 불필요), 박스는 지게차가 둔 팔레트(또는 AMR 위 팔레트)에서 로봇이 박스를 하나씩 올립니다."
         />
@@ -127,6 +129,7 @@ export default function ConveyorDetails({ object }: EquipmentDetailProps) {
           </>
         )}
         <EquipmentToggleSetting id={headId} field="stopper" label="스토퍼 (라인 끝 정지)" fallback />
+        {isCranePortRole(settings[object.id]?.conveyorRole) && <ConveyorLengthSetting id={object.id} />}
         <EquipmentEnabledSetting id={headId} />
       </DetailSection>
     }>

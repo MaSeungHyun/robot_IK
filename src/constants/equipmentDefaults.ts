@@ -1,4 +1,4 @@
-import { isRailInOutRole, type EquipmentKind, type EquipmentSettings } from "@/types/layout";
+import { isCranePortRole, isRailInOutRole, type EquipmentKind, type EquipmentSettings } from "@/types/layout";
 
 /**
  * Settings of a newly placed object (editor `add`), unified with template 06-factory-glb-v2 (most common value per type).
@@ -12,7 +12,7 @@ export const ROLE_BELT_SPEED = 1;
 export function placementDefaults(kind: EquipmentKind, preset?: Partial<EquipmentSettings> | null): Partial<EquipmentSettings> {
   if (kind === "conveyor") {
     const role = preset?.conveyorRole;
-    return { autoSpawn: false, stopper: true, beltSpeed: isRailInOutRole(role) ? ROLE_BELT_SPEED : PICK_BELT_SPEED };
+    return { autoSpawn: false, stopper: true, beltSpeed: isRailInOutRole(role) || isCranePortRole(role) ? ROLE_BELT_SPEED : PICK_BELT_SPEED };
   }
   // Template 06 doors are all open (8/8).
   if (kind === "door") return { doorOpen: true };

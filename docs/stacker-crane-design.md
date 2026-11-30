@@ -163,9 +163,9 @@
 - 새 `ConveyorRole`: **`craneIn`**(AMR→크레인), **`craneOut`**(크레인→AMR). 벨트 물리는 `outbound` 와 동일(팔레트 이송, `maxPallets`, `palletGap`), 종단 동작만 다름: `craneIn` 끝은 **정지(stopper) 후 `pickReady`**, `craneOut` 시작은 크레인이 놓는 칸(`dropFree`).
 - **스냅**: 컨베이어 끝점(`Conv_Pick_point`, 없으면 belt 끝)이 크레인의 `Crane_PD_In_point` 에 일치하도록 `conveyorSnap.ts` 에 크레인 P&D 스냅 추가. 스냅되면 `craneInfeed`/`craneOutfeed` 링크를 **자동 생성**(수동 링크도 허용).
 - 센서 모델: `CraneConveyorPort = { occupied: boolean; palletId?: string; ready: boolean }` — 크레인이 `ready` 일 때만 집으러 가고, AMR 은 `!occupied` 일 때만 롤오프(`outboundBusy`/`outboundTransferring` 훅과 같은 의미).
-- 컨베이어 GLB(향후 `CraneConveyor.glb`)는 `Conv_Start/Drop/Pick/End_point` 를 제공(9.2). 없으면 현재 `rail_in_out.glb` + `conveyorLayoutConfig` 에서 계산.
+- 크레인 입·출고 컨베이어는 공장 입하/출하(`rail_in_out.glb`)와 별개다. `craneIn`/`craneOut` 은 `rail_condition.glb`(TransferConveyor) 바깥쪽 끝단 프레임과 반복 롤러를 잘라 0.1 m 단위로 조립한다 (`src/models/Conveyor/craneConveyorModel.ts`). 향후 `CraneConveyor.glb` 의 `Conv_Start/Drop/Pick/End_point`(9.2) 가 있으면 그 포인트를 우선한다.
 - **P&D 는 통로 양 끝에 나눠 둔다** (2026-11-27 확정): 입고 컨베이어는 레일 시작 쪽 끝(`Crane_PD_In_point`), 출고 컨베이어는 반대 끝(`Crane_PD_Out_point`). 크레인 rig 기본값도 이 배치(둘 다 포크가 뻗는 +X 쪽, z 가 양 끝).
-- 컨베이어 역할 표시: `craneIn` 은 출하(outbound) 와 같은 흐름·표식(AMR 이 시작점에 올림), `craneOut` 은 입하(inbound) 와 같은 표시 (`conveyorTemplate`). 두 역할 모두 `rail_in_out.glb` 네이티브 길이를 쓴다 (`isRailInOutRole`).
+- 컨베이어 역할 표시: `craneIn` 은 출하(outbound) 와 같은 흐름·표식(AMR 이 시작점에 올림), `craneOut` 은 입하(inbound) 와 같은 표시 (`conveyorTemplate`). 길이는 `conveyorLength` 를 0.1 m 단위로 조절한다 (`isCranePortRole`). 공장 입하/출하만 `isRailInOutRole` + `rail_in_out.glb` 네이티브 길이를 쓴다.
 
 ---
 

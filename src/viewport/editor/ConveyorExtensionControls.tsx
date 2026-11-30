@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import Button from "@/components/Button";
 import { useSceneStore } from "@/stores/useSceneStore";
-import type { ConveyorTurn, SceneEquipment } from "@/types/layout";
+import { isCranePortRole, type ConveyorTurn, type SceneEquipment } from "@/types/layout";
 import {
   beltConnections,
   beltLength,
@@ -18,6 +18,7 @@ import { CONVEYOR_LAYOUT, SCANNER_FLOW_YAW } from "@/constants/conveyorLayoutCon
 
 /** Direction buttons at a conveyor end or a scanner's tunnel exit: add a rail.glb (native length) there. */
 export default function ConveyorExtensionControls({ entity }: { entity: SceneEquipment }) {
+  const cranePort = useSceneStore((state) => isCranePortRole(state.settings[entity.id]?.conveyorRole));
   const scanner = entity.kind === "scanner";
   const length = beltLength(entity),
     turn = entity.conveyorTurn;
@@ -79,6 +80,7 @@ export default function ConveyorExtensionControls({ entity }: { entity: SceneEqu
       z: 0,
     },
   ];
+  if (cranePort) return null;
   return (
     <group userData={{ noOutline: true }}>
       {selected && !scanner && <Line points={points} color="#02dfef" lineWidth={3} />}

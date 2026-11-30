@@ -11,6 +11,7 @@ import {
 } from "@/viewport/minimap/minimapBridge";
 import { cn } from "@/lib/style";
 import { useSimulationStore } from "@/stores/useSimulationStore";
+import { FOOTER_HEIGHT_PX, FOOTER_OVERLAY_GAP_PX } from "@/constants/hud";
 
 /** Width follows the viewport (18 %, clamped); height = width / viewport aspect. */
 const ICON_BUTTON =
@@ -135,7 +136,7 @@ export default function Minimap() {
           : 0;
         setHeaderOffset(top);
         const width = Math.max(1, Math.round(vw - 34)),
-          height = Math.max(1, Math.round(vh - top - 34));
+          height = Math.max(1, Math.round(vh - top - FOOTER_HEIGHT_PX - 34));
         setSize((previous) =>
           previous.width === width && previous.height === height
             ? previous
@@ -160,6 +161,10 @@ export default function Minimap() {
       ? document.querySelector("header[aria-label='애플리케이션 헤더']")
       : null;
     if (header) observer.observe(header);
+    const footer = fullscreen
+      ? document.querySelector("footer[aria-label='애플리케이션 푸터']")
+      : null;
+    if (footer) observer.observe(footer);
     return () => observer.disconnect();
   }, [enabled, fullscreen]);
 
@@ -353,16 +358,23 @@ export default function Minimap() {
 
   if (!enabled) return null;
   return (
-    // Bottom-left, offset past the editor asset rail (w-12); the perf bar is bottom-centre.
+    // Bottom-left, offset past the editor asset rail (w-12) and the Footer bar.
     <div
       ref={box}
       className={cn(
         "absolute z-50 rounded-md border border-white/10 bg-bg-primary/80 p-1 backdrop-blur-sm",
         fullscreen
           ? "inset-3 z-[60]"
-          : cn("bottom-3", isPlaying ? "left-3" : "left-14"),
+          : isPlaying ? "left-3" : "left-14",
       )}
-      style={fullscreen ? { top: headerOffset + 12 } : undefined}
+      style={
+        fullscreen
+          ? {
+              top: headerOffset + FOOTER_OVERLAY_GAP_PX,
+              bottom: FOOTER_HEIGHT_PX + FOOTER_OVERLAY_GAP_PX,
+            }
+          : { bottom: FOOTER_HEIGHT_PX + FOOTER_OVERLAY_GAP_PX }
+      }
     >
       <div className="absolute right-2 top-2 z-10 flex gap-1">
         <button

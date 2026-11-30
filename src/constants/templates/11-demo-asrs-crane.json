@@ -2,7 +2,7 @@
   "id": "demo-asrs-crane",
   "name": "데모 · 스태커 크레인 + AS/RS 랙",
   "lighting": "factory",
-  "description": "src/demo/models 의 데모 GLB(StackerCrane·Rack·RobotArm)로 만든 시험 배치입니다. 통로 하나(Z축, 길이 16m)를 사이에 두고 10m 높이 AS/RS 랙 4줄(4bay x 7단, 양쪽 2줄씩)이 마주 보고, 통로 양 끝에 크레인 입고·출고 컨베이어가 붙습니다. 출고 컨베이어 옆에는 조립용 로봇 2대가 있습니다. 크레인 구동(주행·승강·포크)과 팔레트 입출고 흐름은 아직 구현 전이라 배치·모델·링크 확인용입니다.",
+  "description": "src/demo/models 의 데모 GLB(StackerCrane·Rack·RobotArm)로 만든 시험 배치입니다. 통로 하나(Z축, 길이 16m)를 사이에 두고 10m 높이 AS/RS 랙 4줄(4bay x 7단, 양쪽 2줄씩)이 마주 봅니다. 공장 입하/출하(rail_in_out.glb)와 구분된 크레인 입·출고 컨베이어(rail_condition 끝단, 길이 2 m)를 랙마다 한 대씩 두었습니다. 남쪽 두 랙은 입고(P&D 끝 = 레일 시작), 북쪽 두 랙은 출고(P&D 시작 = 레일 끝)이며, +X 쪽 입고에는 출하 AMR과 서쪽 대기 도크가, +X 쪽 출고 끝에는 수신 AMR이 서 있습니다. 동쪽에는 조립용 로봇 2대와 작업 팔레트가 별도의 작업 셀을 이룹니다. 크레인 구동과 팔레트 입출고 흐름은 아직 구현 전이라 배치·모델·링크 확인용입니다.",
   "equipment": [
     {
       "kind": "crane",
@@ -49,8 +49,9 @@
     {
       "kind": "conveyor",
       "x": 1.25,
-      "z": -13.22,
+      "z": -8.3568,
       "yaw": 0,
+      "conveyorLength": 2.0,
       "settings": {
         "conveyorRole": "craneIn",
         "autoSpawn": false
@@ -59,8 +60,31 @@
     {
       "kind": "conveyor",
       "x": 1.25,
-      "z": 13.22,
+      "z": 8.3568,
       "yaw": 0,
+      "conveyorLength": 2.0,
+      "settings": {
+        "conveyorRole": "craneOut",
+        "autoSpawn": false
+      }
+    },
+    {
+      "kind": "conveyor",
+      "x": -1.25,
+      "z": -8.3568,
+      "yaw": 0,
+      "conveyorLength": 2.0,
+      "settings": {
+        "conveyorRole": "craneIn",
+        "autoSpawn": false
+      }
+    },
+    {
+      "kind": "conveyor",
+      "x": -1.25,
+      "z": 8.3568,
+      "yaw": 0,
+      "conveyorLength": 2.0,
       "settings": {
         "conveyorRole": "craneOut",
         "autoSpawn": false
@@ -68,9 +92,9 @@
     },
     {
       "kind": "robot",
-      "x": 3.4,
-      "z": 11.5,
-      "yaw": 3.141592653589793,
+      "x": 8.4,
+      "z": 12,
+      "yaw": -1.5707963267948966,
       "settings": {
         "robotPedestal": "base",
         "robotPedestalYaw": 180,
@@ -79,9 +103,9 @@
     },
     {
       "kind": "robot",
-      "x": 3.4,
-      "z": 15.5,
-      "yaw": 3.141592653589793,
+      "x": 8.4,
+      "z": 16,
+      "yaw": -1.5707963267948966,
       "settings": {
         "robotPedestal": "base",
         "robotPedestalYaw": 180,
@@ -89,13 +113,52 @@
       }
     },
     {
+      "kind": "pallet",
+      "x": 10.0368,
+      "z": 12,
+      "yaw": 0,
+      "settings": {
+        "capacity": 4
+      }
+    },
+    {
+      "kind": "pallet",
+      "x": 10.0368,
+      "z": 16,
+      "yaw": 0,
+      "settings": {
+        "capacity": 4
+      }
+    },
+    {
+      "kind": "amr",
+      "x": 1.25,
+      "z": -11.25,
+      "yaw": 0,
+      "settings": {
+        "amrRole": "ship"
+      }
+    },
+    {
+      "kind": "amr",
+      "x": -6,
+      "z": -14,
+      "yaw": 0
+    },
+    {
+      "kind": "amr",
+      "x": 1.25,
+      "z": 10.3068,
+      "yaw": 0
+    },
+    {
       "kind": "floor",
-      "x": 0,
+      "x": 3,
       "z": 0,
       "yaw": 0,
       "floor": {
-        "width": 24,
-        "depth": 50,
+        "width": 36,
+        "depth": 52,
         "wallHeight": 12
       }
     }
@@ -107,9 +170,19 @@
       "to": 0
     },
     {
+      "type": "craneInfeed",
+      "from": 7,
+      "to": 0
+    },
+    {
       "type": "craneOutfeed",
       "from": 0,
       "to": 6
+    },
+    {
+      "type": "craneOutfeed",
+      "from": 0,
+      "to": 8
     },
     {
       "type": "aisle",
@@ -130,19 +203,39 @@
       "type": "aisle",
       "from": 0,
       "to": 4
+    },
+    {
+      "type": "handoff",
+      "from": 13,
+      "to": 5
+    },
+    {
+      "type": "feed",
+      "from": 6,
+      "to": 15
+    },
+    {
+      "type": "load",
+      "from": 9,
+      "to": 11
+    },
+    {
+      "type": "load",
+      "from": 10,
+      "to": 12
     }
   ],
   "props": [],
   "camera": {
     "view": {
       "position": [
-        16,
-        16,
-        -26
+        32,
+        26,
+        -24
       ],
       "target": [
-        0,
-        3.5,
+        3,
+        2.5,
         0
       ]
     }

@@ -9,12 +9,12 @@ import { selectedIds, useSceneStore } from "@/stores/useSceneStore";
 import { useShallow } from "zustand/react/shallow";
 import { SIMULATOR_CONFIG } from "@/constants/simulatorLayout";
 import { isSelectionClick } from "@/viewport/selection/isSelectionClick";
+import { isBlockedByTransformGizmo, nextEquipmentIdAlongRay } from "@/viewport/selection/selectAlongRay";
 import { editableGroups } from "@/viewport/editor/editableRegistry";
 import { useModalTransformStore } from "@/stores/useModalTransformStore";
 import { useLivePoseStore } from "@/stores/useLivePoseStore";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
 import { useAgvPathStore } from "@/stores/useAgvPathStore";
-import { pickLinkEnd } from "@/viewport/editor/links/pickLinkEnd";
 import { LINKABLE_KINDS } from "@/types/links";
 import DropInGroup from "@/viewport/editor/DropInGroup";
 import { useRotateReadout } from "@/viewport/editor/useRotateReadout";
@@ -106,25 +106,26 @@ export default function EditableEquipment({
         position={[snapX ?? pose.x, entity.kind === "pallet" ? palletY || (entity.elevation ?? 0) : robotElevation(entity, pedestal), snapZ ?? pose.z]}
         rotation={[0, pose.yaw, 0]}
         onClick={(event) => {
-          if (!isSelectionClick(event) || !editing || useSceneStore.getState().pending) return;
+          if (!isSelectionClick(event, true) || !editing || useSceneStore.getState().pending) return;
           // AGV 경로 그리기 중에는 다른 설비 선택을 막고, 바닥 클릭으로만 점을 찍는다.
           if (useAgvPathStore.getState().drawingFor) {
             event.stopPropagation();
             return;
           }
           if (useLinkModeStore.getState().active) {
-            // Link mode: only linkable equipment takes the click (floors/walls let it through).
+            // Link mode: equipment meshes do not select or pick a link end.
+            // Marks (OVERLAY_LAYER) and link paths receive the click instead; floors/walls let it through.
             if (!LINKABLE_KINDS.has(entity.kind)) return;
             event.stopPropagation();
-            // A mounted pallet passes the click to its AMR (pickLinkEnd maps it).
-            pickLinkEnd(entity.id);
             return;
           }
           {
             event.stopPropagation();
+            // A click on a transform gizmo must not cycle the selection behind it.
+            if (isBlockedByTransformGizmo(event)) return;
             const e = event.nativeEvent;
             if (e.shiftKey || e.ctrlKey || e.metaKey) useSceneStore.getState().toggleSelect(entity.id);
-            else select(entity.id);
+            else select(nextEquipmentIdAlongRay(event, entity.id));
           }
         }}
       >

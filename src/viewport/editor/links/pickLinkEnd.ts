@@ -4,11 +4,10 @@ import { LINKABLE_KINDS } from "@/types/links";
 import { linkOwner, resolveOwnedLink } from "@/viewport/editor/links/linkOwners";
 
 /**
- * Link mode click on equipment `id`: the first click picks the source, a click on a valid partner
- * creates the link (or removes it when it already exists). The source stays picked so one robot can
- * be linked to several pallets in a row; clicking it again or an empty spot clears it.
- * The scene selection is left unchanged so the user can watch what gets linked to it (the source is
- * highlighted by the link-mode markers instead).
+ * Link-mode click on a link mark for equipment `id` (only LinkMarkers should call this).
+ * The first click picks the source, a click on a valid partner creates the link (or removes it
+ * when it already exists). The source stays picked so one robot can be linked to several pallets
+ * in a row; clicking it again clears it. Equipment meshes themselves are not selectable in link mode.
  */
 export function pickLinkEnd(id: string) {
   const scene = useSceneStore.getState(), mode = useLinkModeStore.getState();

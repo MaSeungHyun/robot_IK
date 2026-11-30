@@ -21,13 +21,15 @@ import {
   linkPoint,
 } from "@/viewport/editor/links/linkPoints";
 import LinkMarkers from "@/viewport/editor/links/LinkMarkers";
-import { LINK_FLOW_TIME, createLinkFlowMaterial, createRibbon, setLinkFlowColor, setLinkFlowState } from "@/viewport/editor/links/linkFlow";
+import { LINK_FLOW_TIME } from "@/viewport/editor/links/linkFlow";
+import { useLinkFlowRibbon } from "@/viewport/editor/links/useLinkFlowRibbon";
 
 const PATH_Y = 0.05;
 
 /**
- * Edit-mode only (mounted by SceneEditor, so hidden while a run plays): link paths always, and in
- * link mode the interaction-point markers of linkable equipment, valid partners highlighted.
+ * Edit-mode only (mounted by SceneEditor, so hidden while a run plays): in link mode, floor link
+ * paths and the interaction-point markers of linkable equipment, valid partners highlighted.
+ * Link mode가 꺼져 있으면 바닥 경로와 마크를 모두 그리지 않는다.
  */
 export default function LinkOverlay() {
   const { objects, links, settings } = useSceneStore(useShallow((s) => ({ objects: s.objects, links: s.links, settings: s.settings })));
@@ -41,9 +43,11 @@ export default function LinkOverlay() {
   const selected = useMemo(() => new Set(selectedKey ? selectedKey.split("|") : []), [selectedKey]);
   const byId = useMemo(() => new Map(objects.map((o) => [o.id, o])), [objects]);
   const sourceObject = source ? byId.get(source) : undefined;
+  // 기준 오브젝트: 링크 모드에서 소스를 고르면 소스 기준, 그 외에는 현재 선택 기준.
+  const anchors = useMemo(() => (active && source ? new Set([source]) : selected), [active, source, selected]);
   // Link mode: badges of objects already linked to the source (or, before a source is picked, to the selection) turn orange.
   const linked = useMemo(() => {
-    const anchors = source ? new Set([source]) : selected, out = new Set<string>();
+    const out = new Set<string>();
     if (!anchors.size) return out;
     for (const link of links) {
       const ends = [[link.from, linkOwner(link.from, scene)], [link.to, linkOwner(link.to, scene)]] as const;
@@ -53,7 +57,7 @@ export default function LinkOverlay() {
     }
     for (const id of anchors) out.delete(id);
     return out;
-  }, [links, scene, source, selected]);
+  }, [links, scene, anchors]);
   // One uniform write per frame drives every link's flowing light.
   useFrame((_, delta) => { LINK_FLOW_TIME.value = (LINK_FLOW_TIME.value + Math.min(delta, 0.1)) % 1000; });
   const root = useRef<Group>(null);
@@ -64,16 +68,17 @@ export default function LinkOverlay() {
     camera.layers.enable(OVERLAY_LAYER);
     assignOverlayLayer(root.current);
   });
+  useLinkModePicking(active);
 
   return (
     <group ref={root}>
-      {links.map((link) => {
+      {active && links.map((link) => {
         // Links of a mounted pallet are drawn from/to its AMR; its own pickup link (AMR -> that pallet) is hidden.
         const fromId = linkOwner(link.from, scene), toId = linkOwner(link.to, scene);
         const from = byId.get(fromId), to = byId.get(toId);
         if (!from || !to || fromId === toId) return null;
-        const touches = selected.has(link.from) || selected.has(link.to) || selected.has(fromId) || selected.has(toId);
-        return <LinkPath key={link.id} link={link} from={from} to={to} selected={selectedLink === link.id} dim={selected.size > 0 && !touches} active={touches} />;
+        const touches = anchors.has(link.from) || anchors.has(link.to) || anchors.has(fromId) || anchors.has(toId);
+        return <LinkPath key={link.id} link={link} from={from} to={to} selected={selectedLink === link.id} dim={anchors.size > 0 && !touches} active={touches} />;
       })}
       {active && (
         <LinkMarkers
@@ -90,6 +95,25 @@ export default function LinkOverlay() {
       )}
     </group>
   );
+}
+
+
+/** R3F raycaster defaults to layer 0, but link marks/paths live only on OVERLAY_LAYER. In link mode, layer 0 is
+ *  turned off so equipment meshes cannot be picked; only markers and link paths receive clicks. */
+function useLinkModePicking(active: boolean) {
+  const raycaster = useThree((state) => state.raycaster);
+  useLayoutEffect(() => {
+    raycaster.layers.enable(OVERLAY_LAYER);
+    if (active) raycaster.layers.disable(0);
+    else raycaster.layers.enable(0);
+    return () => {
+      raycaster.layers.enable(0);
+      raycaster.layers.enable(OVERLAY_LAYER);
+    };
+  }, [active, raycaster]);
+  useEffect(() => {
+    if (active) useSceneStore.getState().select(null);
+  }, [active]);
 }
 
 /** `active`: 선택 오브젝트에 닿는 경로. 주황이고 불투명하며 더 굵다. 선택된 경로는 그보다 더 굵다. */
@@ -112,18 +136,13 @@ function LinkPath({ link, from, to, selected, dim, active }: { link: SceneLink; 
     useLinkModeStore.getState().selectLink(link.id);
   };
   const width = selected ? LINK_PATH_WIDTH_SELECTED : active ? LINK_PATH_WIDTH_ACTIVE : LINK_PATH_WIDTH;
-  const ribbon = useMemo(() => createRibbon(points, width), [points, width]);
   const color = active || selected ? LINK_ACTIVE_COLOR : LINK_COLOR;
-  const material = useMemo(() => createLinkFlowMaterial(LINK_COLOR), []);
-  useEffect(() => setLinkFlowColor(material, color), [material, color]);
-  useEffect(() => () => ribbon.geometry.dispose(), [ribbon]);
-  useEffect(() => () => material.dispose(), [material]);
   const opacity = selected || active ? LINK_PATH_OPACITY_EMPHASIZED : dim ? LINK_PATH_OPACITY_DIM : LINK_PATH_OPACITY;
-  useEffect(() => setLinkFlowState(material, opacity, ribbon.length, selected), [material, opacity, ribbon, selected]);
+  const { material, geometry } = useLinkFlowRibbon(points, width, color, opacity, selected);
   const arrowScale = selected ? 1.35 : active ? 1.2 : 1;
   return (
     <group>
-      <mesh geometry={ribbon.geometry} material={material} renderOrder={2} frustumCulled={false} onClick={select} />
+      <mesh geometry={geometry} material={material} renderOrder={2} frustumCulled={false} onClick={select} />
       <mesh position={arrow.position} rotation={[Math.PI / 2, 0, -arrow.yaw]} scale={arrowScale} onClick={select}>
         <coneGeometry args={[0.07, 0.18, 12]} />
         <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} toneMapped={false} />

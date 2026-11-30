@@ -71,9 +71,10 @@ export function showBookmarkToast(text: string) {
     el = document.createElement("div");
     el.id = "camera-bookmark-toast";
     Object.assign(el.style, {
-      position: "fixed", left: "50%", bottom: "32px", transform: "translateX(-50%)", zIndex: "1000",
+      position: "fixed", left: "50%", bottom: "42px", transform: "translateX(-50%)", zIndex: "1000",
       padding: "6px 14px", borderRadius: "6px", background: "rgba(20, 24, 32, 0.85)", color: "#fff",
       font: "13px system-ui, sans-serif", pointerEvents: "none", transition: "opacity 0.2s",
+      border: "1px solid var(--color-fault)",
     });
     document.body.appendChild(el);
   }

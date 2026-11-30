@@ -398,13 +398,7 @@ export default function PerfReadout() {
       )}
     >
       {expanded ? (
-        <>
-          <div className="grid grid-cols-3 gap-x-4 gap-y-3 p-2">
-            {trends.map(({ key, label, format, values }) => (
-              <Trend key={key} label={label} values={values} format={format} />
-            ))}
-          </div>
-          <SpikeList spikes={spikes} count={count} />
+        <div className="flex flex-col">
           <div className="flex items-center gap-3 px-2 py-0.5 text-text-secondary">
             {/* The whole readout row collapses the panel too, not just the × button. */}
             <button
@@ -430,7 +424,13 @@ export default function PerfReadout() {
               ×
             </button>
           </div>
-        </>
+          <div className="grid grid-cols-3 gap-x-4 gap-y-3 p-2">
+            {trends.map(({ key, label, format, values }) => (
+              <Trend key={key} label={label} values={values} format={format} />
+            ))}
+          </div>
+          <SpikeList spikes={spikes} count={count} />
+        </div>
       ) : (
         <button
           type="button"
