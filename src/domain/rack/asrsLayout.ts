@@ -4,12 +4,13 @@ import { asrsSlotName } from "@/domain/crane/rigNames";
 import type { EquipmentSettings } from "@/types/layout";
 
 /**
- * AS/RS 랙(rackType "asrs") 슬롯 배치. 우선순위: ① 실제 GLB(Rack_AS.glb) 의 슬롯 empty (모델이 로드되면 registerAsrsModelSlots)
- * ② 설정(asrsBays / asrsLevels / asrsDepth)으로 계산한 플레이스홀더 격자.
+ * AS/RS 랙(rackType "asrs") 슬롯 배치. 칸 수(asrsBays / asrsLevels / asrsDepth)는 랙마다 설정이 우선한다.
  * 랙 로컬 프레임: 원점 = 바닥 중심, bay 는 +Z, 단은 +Y, 적재면 = +X. 슬롯 점 = 팔레트 밑면 중심.
  * 슬롯 번호 순서: 단 → bay → 깊이 (낮은 단부터).
  */
 export type AsrsParams = { bays: number; levels: number; depth: 1 | 2 };
+export type AsrsFrame = ReturnType<typeof asrsFrame>;
+export type AsrsSettings = Pick<EquipmentSettings, "asrsBays" | "asrsLevels" | "asrsDepth">;
 
 const clampInt = (value: number | undefined, [min, max]: readonly number[], fallback: number) => {
   const n = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
@@ -17,7 +18,7 @@ const clampInt = (value: number | undefined, [min, max]: readonly number[], fall
 };
 
 /** 설정 → 격자 파라미터 (허용 범위로 자른다). */
-export function asrsParams(settings: Pick<EquipmentSettings, "asrsBays" | "asrsLevels" | "asrsDepth"> | undefined): AsrsParams {
+export function asrsParams(settings: AsrsSettings | undefined): AsrsParams {
   return {
     bays: clampInt(settings?.asrsBays, D.limits.bays, D.bays),
     levels: clampInt(settings?.asrsLevels, D.limits.levels, D.levels),
@@ -59,21 +60,22 @@ export function asrsFrame(slots: readonly RackSlot[]) {
     back: minX - D.slotDepth / 2 - D.frameMargin,
     minZ: minZ - D.bayPitch / 2,
     maxZ: maxZ + D.bayPitch / 2,
-    height: maxY + D.levelPitch * 0.5,
+    // 마지막 단도 다른 단과 같은 levelPitch 헤드룸을 갖고, 그 바로 위에 뚜껑이 앉는다.
+    // (이전에는 * 0.5 라서 꼭대기만 반 칸처럼 낮아 보였다. 슬롯 y 는 바꾸지 않는다.)
+    height: maxY + D.levelPitch,
   };
 }
 
-/** 실제 GLB 에서 읽은 슬롯 (모델이 로드되면 등록). 헤드리스에서는 비어 있어 격자를 쓴다. */
-let glbSlots: RackSlot[] | null = null;
-const gridCache = new Map<string, RackSlot[]>();
-export function registerAsrsModelSlots(slots: RackSlot[] | null) {
-  glbSlots = slots && slots.length ? slots : null;
-  gridCache.clear();
+/** 바닥 풋프린트 [로컬 X 폭, 로컬 Z 길이] (배열 복제·간격 계산용, 뚜껑/프리즈와 같은 프레임). */
+export function asrsFootprint(settings: AsrsSettings | undefined): [number, number] {
+  const frame = asrsFrame(asrsGridSlots(asrsParams(settings)));
+  return [frame.front - frame.back, frame.maxZ - frame.minZ];
 }
 
-/** 시뮬이 쓰는 AS/RS 랙 슬롯: GLB 슬롯이 있으면 그것, 없으면 설정 격자 (같은 설정은 같은 배열을 돌려준다). */
+const gridCache = new Map<string, RackSlot[]>();
+
+/** 시뮬이 쓰는 AS/RS 랙 슬롯: 이 랙의 설정 격자 (같은 설정은 같은 배열을 돌려준다). */
 export function asrsSlotsOf(settings: EquipmentSettings | undefined): readonly RackSlot[] {
-  if (glbSlots) return glbSlots;
   const params = asrsParams(settings);
   const key = `${params.bays}x${params.levels}x${params.depth}`;
   let slots = gridCache.get(key);

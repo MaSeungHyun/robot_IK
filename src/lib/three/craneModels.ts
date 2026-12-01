@@ -16,8 +16,10 @@ const materials = {
   body: new MeshStandardMaterial({ color: C.bodyColor, roughness: 0.55, metalness: 0.35 }),
   frame: new MeshStandardMaterial({ color: C.frameColor, roughness: 0.5, metalness: 0.6 }),
   fork: new MeshStandardMaterial({ color: C.forkColor, roughness: 0.4, metalness: 0.7 }),
-  rackFrame: new MeshStandardMaterial({ color: A.frameColor, roughness: 0.6, metalness: 0.3 }),
-  rackBeam: new MeshStandardMaterial({ color: A.beamColor, roughness: 0.6, metalness: 0.3 }),
+  rackFrame: new MeshStandardMaterial({ color: A.frameColor, roughness: A.roughness, metalness: A.metalness }),
+  rackBeam: new MeshStandardMaterial({ color: A.beamColor, roughness: A.beamRoughness, metalness: A.beamMetalness }),
+  rackLid: new MeshStandardMaterial({ color: A.lidColor, roughness: A.lidRoughness, metalness: A.lidMetalness }),
+  rackDeck: new MeshStandardMaterial({ color: A.deckColor, roughness: A.deckRoughness, metalness: A.deckMetalness }),
 };
 const geometryCache = new Map<string, BoxGeometry>();
 /** 같은 치수는 같은 지오메트리를 공유한다. */
@@ -79,7 +81,7 @@ export function createPlaceholderCrane(rig: CraneRig): Group {
   return root;
 }
 
-/** AS/RS 랙 플레이스홀더: 기둥(InstancedMesh) + 단마다 앞뒤 빔 + 슬롯마다 이름 있는 empty (Rack_B01_L01_point). */
+/** AS/RS 랙 플레이스홀더: 기둥(InstancedMesh) + 단마다 앞뒤 빔·칸 바닥 + 상단 뚜껑 + 슬롯 empty (Rack_B01_L01_point). */
 export function createPlaceholderAsrsRack(slots: readonly RackSlot[]): Group {
   const root = new Group();
   root.name = "Rack_AS";
@@ -102,7 +104,25 @@ export function createPlaceholderAsrsRack(slots: readonly RackSlot[]): Group {
   // 빔: 단마다 앞뒤 한 줄 (팔레트가 빔 윗면에 놓인다).
   const levelYs = [...new Set(slots.map((s) => Math.round(s.y * 1000) / 1000))].sort((a, b) => a - b);
   const length = frame.maxZ - frame.minZ;
-  for (const y of levelYs) for (const x of xs) root.add(part(A.beamDepth, A.beamHeight, length, materials.rackBeam, x, y - A.beamHeight / 2, (frame.minZ + frame.maxZ) / 2));
+  const midX = (frame.front + frame.back) / 2;
+  const midZ = (frame.minZ + frame.maxZ) / 2;
+  const spanX = frame.front - frame.back;
+  for (const y of levelYs) for (const x of xs) root.add(part(A.beamDepth, A.beamHeight, length, materials.rackBeam, x, y - A.beamHeight / 2, midZ));
+
+  // 칸 바닥: 슬롯마다 선반. 윗면을 slot.y(팔레트 밑면)보다 deckClearance 만큼 낮춰 z-fighting 을 피한다.
+  const deckW = Math.max(0.2, A.slotDepth - A.deckInset);
+  const deckD = Math.max(0.2, A.bayPitch - A.postSize - A.deckInset);
+  const decks = new InstancedMesh(box(deckW, A.deckThickness, deckD), materials.rackDeck, slots.length);
+  let deckIndex = 0;
+  for (const slot of slots) {
+    decks.setMatrixAt(deckIndex++, matrix.makeTranslation(slot.x, slot.y - A.deckClearance - A.deckThickness / 2, slot.z));
+  }
+  decks.instanceMatrix.needsUpdate = true;
+  decks.castShadow = decks.receiveShadow = true;
+  root.add(decks);
+
+  // 상단 뚜껑. 칸 수에 맞춰 프레임 크기를 따른다. 라인 간판은 설정이 켜졌을 때만 따로 붙인다.
+  root.add(part(spanX, A.lidThickness, length, materials.rackLid, midX, frame.height + A.lidThickness / 2, midZ));
 
   // 슬롯 empty: GLB 와 같은 이름 규약.
   for (const slot of slots) root.add(node(slot.name, slot));

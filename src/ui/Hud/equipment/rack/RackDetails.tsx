@@ -1,11 +1,17 @@
 import DetailRows from "@/ui/Hud/equipment/details/_components/DetailRows";
 import Badge from "@/components/Badge";
+import Checkbox from "@/components/Checkbox";
+import InfoTip from "@/components/InfoTip";
 import EquipmentDetailLayout from "@/ui/Hud/equipment/details/_components/EquipmentDetailLayout";
 import DetailSection from "@/ui/Hud/equipment/details/_components/DetailSection";
 import EquipmentChoiceSetting from "@/ui/Hud/equipment/details/_components/EquipmentChoiceSetting";
 import EquipmentNumberSetting from "@/ui/Hud/equipment/details/_components/EquipmentNumberSetting";
+import EquipmentTextSetting from "@/ui/Hud/equipment/details/_components/EquipmentTextSetting";
 import EquipmentEnabledSetting from "@/ui/Hud/equipment/details/_components/EquipmentEnabledSetting";
+import { TOGGLE_INFO } from "@/ui/Hud/equipment/details/_components/settingInfo";
 import type { EquipmentDetailProps } from "@/ui/Hud/equipment/details/types";
+import { applyToIds, bulkTargets } from "@/stores/actions/applyEquipmentSettings";
+import { isLineSignEnabled } from "@/domain/layout/lineLabel";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { slotsOf } from "@/domain/rack/rackLayout";
 import { RACK_M_MODEL } from "@/constants/cycle";
@@ -18,6 +24,7 @@ export default function RackDetails({ object }: EquipmentDetailProps) {
   const mobile = useSceneStore((state) => state.settings[object.id]?.rackType === "mobile");
   const asrs = useSceneStore((state) => state.settings[object.id]?.rackType === "asrs");
   const rackSettings = useSceneStore((state) => state.settings[object.id]);
+  const showLineSign = isLineSignEnabled(rackSettings);
   const slotCount = slotsOf({ id: object.id }, { [object.id]: rackSettings }).length;
 
   const status = (
@@ -32,7 +39,9 @@ export default function RackDetails({ object }: EquipmentDetailProps) {
         { label: "수신 상태", value: enabled ? "대기" : "중지" },
       ]} />
     } settings={
-      <DetailSection title="랙 설정">
+      <>
+        <RackArraySection object={object} />
+        <DetailSection title="랙 설정">
         <EquipmentChoiceSetting
           id={object.id}
           field="rackType"
@@ -49,6 +58,21 @@ export default function RackDetails({ object }: EquipmentDetailProps) {
             <EquipmentNumberSetting id={object.id} field="asrsBays" label="bay 수 (Z 방향)" min={ASRS_DEFAULTS.limits.bays[0]} max={ASRS_DEFAULTS.limits.bays[1]} integer />
             <EquipmentNumberSetting id={object.id} field="asrsLevels" label="단 수" min={ASRS_DEFAULTS.limits.levels[0]} max={ASRS_DEFAULTS.limits.levels[1]} integer />
             <EquipmentNumberSetting id={object.id} field="asrsDepth" label="깊이 (1 = 단일, 2 = 2-deep)" min={1} max={2} integer />
+            <label className="mt-2 flex items-center gap-2 text-xs text-text-secondary">
+              <Checkbox
+                label="라인 표시"
+                checked={showLineSign}
+                onCheckedChange={(checked) => {
+                  const ids = bulkTargets(useSceneStore.getState(), object.id);
+                  applyToIds(ids, () => ({ showLineSign: checked }));
+                }}
+              />
+              라인 표시
+              <InfoTip text={TOGGLE_INFO.showLineSign} label="라인 표시 설명" />
+            </label>
+            {showLineSign && (
+              <EquipmentTextSetting id={object.id} field="lineLabel" label="라인 라벨" placeholder="A" />
+            )}
           </>
         )}
         {!mobile && !asrs && (
@@ -78,9 +102,9 @@ export default function RackDetails({ object }: EquipmentDetailProps) {
           ]}
         />
         <EquipmentEnabledSetting id={object.id} />
-      </DetailSection>
+        </DetailSection>
+      </>
     }>
-      <RackArraySection object={object} />
       {!asrs && <RackSlotGrid rackId={object.id} />}
     </EquipmentDetailLayout>
   );

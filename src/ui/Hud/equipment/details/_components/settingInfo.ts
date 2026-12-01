@@ -21,6 +21,10 @@ export const CHOICE_INFO: Record<string, string> = {
   rackStorage: "팔레트: 지게차·AMR이 적재 팔레트째 입고\n박스: 칸(선반 또는 칸의 팔레트)에 낱개 박스만 보관, 팔레트 입고 안 받음\n혼합: 둘 다.",
 };
 
+export const TEXT_INFO: Record<string, string> = {
+  lineLabel: "AS/RS 랙 길이 방향 양 끝면(짧은 면, 뚜껑 상단에서 아래로 붙는 간판)에 표시되는 라인 이름입니다. 예: A, A라인. 비우면 A(배열 그룹이면 A, B, C…)가 기본으로 나옵니다.",
+};
+
 export const NUMBER_INFO: Record<string, string> = {
   outboundRatio: "이 랙에 적재된 팔레트가 출하로 뽑힐 확률입니다. 가득 찬 팔레트가 생길 때마다 이 확률로 랙에서 팔레트 하나를 출하합니다.",
   robotPedestalYaw: "받침대만 따로 돌리는 각도(°). 로봇 방향 기준이며 로봇을 돌리면 함께 돌아갑니다.",
@@ -46,4 +50,5 @@ export const TOGGLE_INFO: Record<string, string> = {
   autoSpawn: "켜면 투입 간격마다 박스/팔레트가 자동 생성됩니다. 끄면 수동 배치한 것만 흐릅니다.",
   selfUnload: "켜면 로봇 없이 AMR 상단 롤러가 스캐너로 이어진 컨베이어에 박스를 직접 내보냅니다. 하역 로봇이 없을 때 사용합니다.",
   enabled: "끄면 이 장비는 시뮬레이션에서 제외됩니다. 장비를 빼 보고 병목/대체 경로를 확인할 때 사용합니다.",
+  showLineSign: "켜면 랙 길이 방향 양 끝의 짧은 면에, 뚜껑 상단과 맞추고 아래로 내려오는 간판이 끝면 너비로 붙습니다. 라인 라벨을 바깥쪽에서 읽을 수 있습니다.",
 };

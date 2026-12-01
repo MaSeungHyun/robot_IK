@@ -58,6 +58,6 @@ const craneFiles = import.meta.glob<string>(["/src/assets/models/StackerCrane.gl
 /** StackerCrane.glb; undefined when missing (placeholder crane). */
 export const craneUrl: string | undefined = craneFiles["/src/assets/models/StackerCrane.glb"] ?? demoUrl("StackerCrane.glb");
 /** Rack_AS.glb (AS/RS rack); undefined when missing (placeholder rack from settings). */
-export const asrsRackUrl: string | undefined = craneFiles["/src/assets/models/Rack_AS.glb"] ?? demoUrl("Rack.glb");
+export const asrsRackUrl: string | undefined = craneFiles["/src/assets/models/Rack_AS.glb"];
 /** CraneConveyor.glb (crane infeed/outfeed belt); undefined when missing (rail_in_out.glb belt). */
 export const craneConveyorUrl: string | undefined = craneFiles["/src/assets/models/CraneConveyor.glb"];

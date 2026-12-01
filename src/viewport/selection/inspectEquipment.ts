@@ -43,7 +43,7 @@ export function clickEquipment(event: ThreeEvent<MouseEvent>, id: string) {
     // Shift/Ctrl(Cmd)+click toggles the object in the multi-selection.
     const e = event.nativeEvent;
     if (e.shiftKey || e.ctrlKey || e.metaKey) scene.toggleSelect(id);
-    else scene.select(nextEquipmentIdAlongRay(event, id));
+    else scene.selectInViewport(nextEquipmentIdAlongRay(event, id));
     return;
   }
   event.stopPropagation();

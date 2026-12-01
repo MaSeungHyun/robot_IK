@@ -1,6 +1,6 @@
 /**
- * AS/RS 랙 (rackType "asrs") 의 플레이스홀더 격자 기본값. 실제 모델(Rack_AS.glb)에 슬롯 empty (Rack_B01_L01_point ...) 가
- * 있으면 그 좌표가 우선이고, 없거나 일부 없을 때만 이 값으로 계산한 격자를 쓴다 (docs/stacker-crane-design.md 9장).
+ * AS/RS 랙 (rackType "asrs") 의 절차적 격자·프레임 기본값.
+ * bay·단·깊이는 장비 설정(asrsBays / asrsLevels / asrsDepth)이 항상 우선한다.
  * 랙 로컬 프레임은 Rack.glb 와 같다: 원점 = 바닥 중심, bay 는 +Z 로 증가, 단은 +Y 로 증가, 적재면(통로 쪽) = +X.
  * 아래 치수는 모두 임시값(장비 사양 미정)이라 설정/모델 확정 후 조정한다.
  */
@@ -26,7 +26,31 @@ export const ASRS_DEFAULTS = {
   beamHeight: 0.12,
   beamDepth: 0.08,
   frameMargin: 0.06,
-  /** 플레이스홀더 색. */
-  frameColor: "#3b6ea8",
-  beamColor: "#e07b24",
+  /** 상단 뚜껑 두께 (m). */
+  lidThickness: 0.05,
+  /** 칸 바닥(선반) 두께와, 슬롯 적재 높이(slot.y, 팔레트 밑면) 아래로 띄우는 간격 (z-fighting 방지). */
+  deckThickness: 0.025,
+  deckClearance: 0.003,
+  deckInset: 0.04,
+  /** 끝면(±Z)에 붙는 라인 표시 간판. 너비는 끝면 전체(프레임 폭), 높이는 뚜껑 상단에서 아래로 (약 0.7 * levelPitch). */
+  signHeight: 1.05,
+  signThickness: 0.03,
+  signOffset: 0.003,
+  /** 은색 금속 (스테인리스/아연도금): 높은 metalness, 낮은~중간 roughness. */
+  frameColor: "#d2d7dc",
+  beamColor: "#c5cbd1",
+  lidColor: "#dce1e6",
+  deckColor: "#9aa3ab",
+  signColor: "#1f3a5f",
+  signTextColor: "#f4f6f8",
+  signMetalness: 0.48,
+  signRoughness: 0.28,
+  metalness: 0.88,
+  roughness: 0.28,
+  beamMetalness: 0.86,
+  beamRoughness: 0.34,
+  lidMetalness: 0.9,
+  lidRoughness: 0.24,
+  deckMetalness: 0.82,
+  deckRoughness: 0.42,
 } as const;

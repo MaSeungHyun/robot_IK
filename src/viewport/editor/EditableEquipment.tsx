@@ -28,14 +28,14 @@ export default function EditableEquipment({
   entity: SceneEquipment;
   children: ReactNode;
 }) {
-  const { active, editing, tool, updatePose, select } = useSceneStore(
+  const { active, editing, tool, updatePose, selectInViewport } = useSceneStore(
     useShallow((s) => ({
       // Multi-select: GroupTransform owns the gizmo (pivot at the selection centre).
       active: s.selected === entity.id && s.editing && selectedIds(s).length < 2,
       editing: s.editing,
       tool: s.selected === entity.id ? s.tool : ("translate" as const),
       updatePose: s.updatePose,
-      select: s.select,
+      selectInViewport: s.selectInViewport,
     })),
   );
   const pose = entity;
@@ -125,7 +125,7 @@ export default function EditableEquipment({
             if (isBlockedByTransformGizmo(event)) return;
             const e = event.nativeEvent;
             if (e.shiftKey || e.ctrlKey || e.metaKey) useSceneStore.getState().toggleSelect(entity.id);
-            else select(nextEquipmentIdAlongRay(event, entity.id));
+            else selectInViewport(nextEquipmentIdAlongRay(event, entity.id));
           }
         }}
       >

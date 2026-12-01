@@ -5,6 +5,8 @@ import type { EquipmentMetadata } from "@/types/equipment";
 /** "crane" = 스태커 크레인 (AS/RS 통로를 주행하며 팔레트를 입·출고, docs/stacker-crane-design.md). */
 export type EquipmentKind="robot"|"pallet"|"conveyor"|"amr"|"dock"|"scanner"|"floor"|"rack"|"door"|"rail"|"transfer"|"crane";
 export type EquipmentPose={x:number;z:number;yaw:number};
+/** 랙 배열 그룹. 같은 id 멤버가 하나의 그룹이며, index 0 이 원점 슬롯이다. */
+export type RackArrayGroup={id:string;index:number;count:number;gap:number;axis:"x"|"z";incrementLabel?:boolean;skipped?:number[];origin?:EquipmentPose};
 export type FactoryLayout=Record<Exclude<EquipmentKind,"scanner"|"floor"|"rack"|"door"|"rail"|"transfer"|"crane">,EquipmentPose>;
 /** Floor/wall room: integer grid cells, centered on the object pose; wallHeight 0 = floor only. */
 export type FloorSize={width:number;depth:number;wallHeight:number;/** false: no generated roof (e.g. the template draws its own glb roof). */roof?:boolean;/** true: the template's glb shell (factory.glb "Enviroment") draws the walls and floor; the room keeps only an invisible floor-click plane. */glbShell?:boolean};
@@ -73,8 +75,14 @@ export type EquipmentSettings={outboundRatio?:number;speed:number;reach:number;c
   deckFeedInterval?:number;
   /** Rack only: "mobile" = Rack_m (2 levels, carried by an AGV); default fixed Rack.glb. */
   rackType?:"fixed"|"mobile"|"asrs";
-  /** AS/RS 랙 전용 (GLB 에 슬롯 empty 가 없을 때 쓰는 격자, constants/asrsRack.ts): bay 수(Z 방향), 단 수(Y 방향), 깊이(1 = 1-deep, 2 = 2-deep). */
+  /** AS/RS 랙 전용 (constants/asrsRack.ts): bay 수(Z 방향), 단 수(Y 방향), 깊이(1 = 1-deep, 2 = 2-deep). */
   asrsBays?:number;asrsLevels?:number;asrsDepth?:1|2;
+  /** AS/RS 랙 전용: 상단 옆면 라인 라벨 (예: "A"). showLineSign 이 켜져 있을 때만 간판에 표시한다. */
+  lineLabel?:string;
+  /** AS/RS 랙 전용: 상단 양쪽 라인 표시 간판. 기본 false. 구 저장본은 lineLabel 이 있으면 true 로 본다. */
+  showLineSign?:boolean;
+  /** 랙 배열 그룹. 같은 id 를 가진 멤버가 하나의 그룹이며, 없으면 단독 랙이다. */
+  arrayGroup?:RackArrayGroup;
   /** 크레인 전용: 주행 속도·가속 (m/s, m/s²), 승강 속도·가속, 포크 속도·가속, 집기/놓기 정착 시간(s). 비어 있으면 CRANE_DEFAULTS. */
   craneTravelSpeed?:number;craneTravelAccel?:number;craneLiftSpeed?:number;craneLiftAccel?:number;craneForkSpeed?:number;craneForkAccel?:number;craneDwellSeconds?:number;
   /** 크레인 전용: "single" = 입고 또는 출고 1건씩, "dual" = 입고 직후 곧바로 출고 (복귀 생략). 기본 dual. */

@@ -12,7 +12,7 @@ export type RackLayout = {
   slots: readonly RackSlot[];
   /** 적재면(통로 쪽) 로컬 x. */
   front: number;
-  /** 슬롯이 어디서 왔는지: 고정 랙 모델(Rack.glb) / AS/RS (GLB 슬롯 또는 설정 격자). */
+  /** 슬롯이 어디서 왔는지: 고정 랙 모델(Rack.glb) / AS/RS 설정 격자. */
   source: "model" | "asrs";
 };
 
