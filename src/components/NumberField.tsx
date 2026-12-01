@@ -24,6 +24,8 @@ type Props = {
   fixedDecimals?: boolean;
   /** Explanation behind an (i) icon after the label. */
   info?: React.ReactNode;
+  /** Stack label above the input (compact XYZ rows, etc.). */
+  dense?: boolean;
 };
 
 const DRAFT = /^\d*\.?\d*$/;
@@ -53,6 +55,7 @@ export default function NumberField({
   mixed = false,
   fixedDecimals = false,
   info,
+  dense = false,
 }: Props) {
   const shown = format(value, decimals, fixedDecimals);
   const [draft, setDraft] = useState<string | null>(null);
@@ -79,14 +82,16 @@ export default function NumberField({
   return (
     <label
       className={cn(
-        "flex justify-between text-xs text-text-secondary",
+        dense
+          ? "flex min-w-0 flex-col gap-0.5 text-[10px] text-text-secondary"
+          : "flex justify-between text-xs text-text-secondary",
         className,
       )}
     >
-      <div className="min-w-24 overflow-hidden text-ellipsis whitespace-nowrap flex items-center">
+      <div className={cn("flex items-center overflow-hidden text-ellipsis whitespace-nowrap", !dense && "min-w-24")}>
         <span className="overflow-hidden text-ellipsis">{label}</span>{info && <InfoTip text={info} label={`${label} 설명`} />}
       </div>
-      <span className="relative block">
+      <span className={cn("relative block", dense && "w-full")}>
         <input
           aria-label={label}
           type="text"
@@ -94,7 +99,7 @@ export default function NumberField({
           disabled={disabled}
           value={draft ?? (mixed ? "" : shown)}
           placeholder={mixed ? "혼합" : undefined}
-          className={cn(inputClassName, unit && "pr-10")}
+          className={cn(inputClassName, unit && (dense ? "pr-6" : "pr-10"), dense && "mt-0 h-6 w-full")}
           onChange={(event) => {
             const text = event.currentTarget.value;
             if ((min < 0 ? SIGNED_DRAFT : DRAFT).test(text) && (!integer || !text.includes(".")))
@@ -113,7 +118,7 @@ export default function NumberField({
           }}
         />
         {unit && (
-          <span className="pointer-events-none absolute top-1/2 right-2 mt-0.5 -translate-y-1/2 text-[11px] text-text-secondary">
+          <span className={cn("pointer-events-none absolute top-1/2 -translate-y-1/2 text-[10px] text-text-secondary", dense ? "right-1.5" : "right-2 mt-0.5 text-[11px]")}>
             {unit}
           </span>
         )}

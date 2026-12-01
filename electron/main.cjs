@@ -3,6 +3,8 @@ const path = require('node:path')
 
 const { createSplashWindow } = require('./splashWindow.cjs')
 const { createLoginWindow } = require('./loginWindow.cjs')
+const { createManagerWindow } = require('./managerWindow.cjs')
+const { readEditorBounds, saveEditorBounds } = require('./editorBounds.cjs')
 const { registerProjectIpc } = require('./projects.cjs')
 
 protocol.registerSchemesAsPrivileged([
@@ -55,8 +57,11 @@ const GET_PROGRESS_CHANNEL = 'simulator:get-splash-progress'
 /** 시뮬레이션 실행 중 OS가 앱을 절전하지 않게 할 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const POWER_SAVE_CHANNEL = 'simulator:set-power-save'
 
-/** 로그인 창에서 시뮬레이터 창을 열 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
+/** 로그인 창에서 프로젝트 매니저 창을 열 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const OPEN_WORKSPACE_CHANNEL = 'simulator:open-workspace'
+
+/** 매니저에서 편집기 창을 열 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
+const OPEN_PROJECT_WINDOW_CHANNEL = 'simulator:open-project-window'
 
 /** 렌더러가 네이티브 창 제목을 바꿀 때 쓰는 IPC 채널 */
 const SET_TITLE_CHANNEL = 'simulator:set-window-title'
@@ -84,6 +89,13 @@ const GET_COMPANY_ID_CHANNEL = 'simulator:get-company-id'
 
 /** 시뮬레이터 창 preload 에 넘기는 회사 id 인자 접두사 (electron/preload.cjs 와 같아야 한다) */
 const COMPANY_ID_ARG_PREFIX = '--simulator-company='
+
+/** 편집기 창 preload 에 넘기는 프로젝트 경로 인자 접두사 (electron/preload.cjs 와 같아야 한다) */
+const PROJECT_PATH_ARG_PREFIX = '--simulator-project='
+
+/** 편집기 창 최소 크기 (px) */
+const EDITOR_MIN_WIDTH = 1024
+const EDITOR_MIN_HEIGHT = 640
 
 const COMPANY_IDS = new Set(['grapicar', 'hyundai-wia'])
 
@@ -117,6 +129,7 @@ for (const flag of DISABLE_BACKGROUND_THROTTLE_SWITCHES) {
 
 let mainWindow = null
 let loginWindow = null
+let managerWindow = null
 /** 저장 확인을 마쳤거나 로그인 복귀처럼 프로그램이 창을 닫을 때 true */
 let allowMainWindowClose = false
 /** 렌더러의 저장 확인 대화상자가 열려 있는 동안 닫기 IPC를 한 번만 보낸다 */
@@ -126,8 +139,14 @@ let splash = null
 /** 현재 시뮬레이터 창에 전달된 회사 id. 로그인 화면에서는 null */
 let activeCompanyId = null
 
-/** 숨은 시뮬레이터 창을 로딩 중이면 true */
+/** 숨은 매니저 창을 로딩 중이면 true */
 let workspaceOpening = false
+
+/** 편집기 창을 여는 중이면 true */
+let projectOpening = false
+
+/** 앱이 종료 절차에 들어갔으면 true. 편집기를 닫아도 매니저를 다시 띄우지 않는다 */
+let isQuitting = false
 
 /** 로그인↔시뮬레이터 전환 중이면 true. 창이 잠깐 없어도 앱이 종료되지 않게 한다 */
 let transitioning = false
@@ -163,12 +182,14 @@ function isFromWindow(event, window) {
 
 function senderWindow(event) {
   if (isFromWindow(event, mainWindow)) return mainWindow
+  if (isFromWindow(event, managerWindow)) return managerWindow
   if (isFromWindow(event, loginWindow)) return loginWindow
   return null
 }
 
 function visibleWindow() {
   if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) return mainWindow
+  if (managerWindow && !managerWindow.isDestroyed() && managerWindow.isVisible()) return managerWindow
   if (loginWindow && !loginWindow.isDestroyed() && loginWindow.isVisible()) return loginWindow
   if (splash && !splash.isDestroyed()) return splash
   return null
@@ -182,7 +203,10 @@ function requestRendererClose(window, reason) {
   if (closePromptPending) return
   if (!window || window.isDestroyed() || !window.webContents || window.webContents.isDestroyed()) {
     allowMainWindowClose = true
-    if (reason === 'quit') app.quit()
+    if (reason === 'quit') {
+      isQuitting = true
+      app.quit()
+    }
     return
   }
   closePromptPending = true
@@ -337,12 +361,47 @@ function closeSplash() {
   if (splash && !splash.isDestroyed()) splash.close()
 }
 
-/** 메인 창이 첫 페인트를 마치고 렌더러도 준비를 알렸을 때만 보여 주고 스플래시·로그인 창을 닫는다 */
-function revealMainWindow() {
+function hideManager() {
+  if (!managerWindow || managerWindow.isDestroyed()) return
+  managerWindow.setSkipTaskbar(true)
+  managerWindow.hide()
+}
+
+function closeLoginWindow() {
+  const login = loginWindow
+  loginWindow = null
+  closeWindow(login)
+}
+
+function flushRevealWaiters() {
+  for (const resolve of revealWaiters) resolve()
+  revealWaiters = []
+}
+
+/** 매니저 창이 첫 페인트와 렌더러 준비를 마치면 보여 주고 스플래시·로그인 창을 닫는다 */
+function revealManagerWindow() {
+  if (revealed || !painted || !rendererReady || !managerWindow || managerWindow.isDestroyed()) return
+
+  revealed = true
+  workspaceOpening = false
+  clearReadyFallback()
+  managerWindow.setSkipTaskbar(false)
+  if (managerWindow.isMinimized()) managerWindow.restore()
+  managerWindow.show()
+  managerWindow.focus()
+
+  closeSplash()
+  closeLoginWindow()
+  flushRevealWaiters()
+}
+
+/** 편집기 창이 첫 페인트와 렌더러 준비를 마치면 보여 주고 스플래시를 닫고 매니저를 숨긴다 */
+function revealEditorWindow() {
   if (revealed || !painted || !rendererReady || !mainWindow || mainWindow.isDestroyed()) return
 
   revealed = true
   workspaceOpening = false
+  projectOpening = false
   clearReadyFallback()
   mainWindow.show()
   mainWindow.focus()
@@ -351,19 +410,25 @@ function revealMainWindow() {
   mainWindow.webContents.setBackgroundThrottling(true)
 
   closeSplash()
-  const login = loginWindow
-  loginWindow = null
-  closeWindow(login)
+  hideManager()
+  closeLoginWindow()
+  flushRevealWaiters()
+}
 
-  for (const resolve of revealWaiters) resolve()
-  revealWaiters = []
+function revealCurrentWindow() {
+  if (revealed || !painted || !rendererReady) return
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    revealEditorWindow()
+    return
+  }
+  revealManagerWindow()
 }
 
 function markRendererReady() {
   if (rendererReady) return
 
   rendererReady = true
-  revealMainWindow()
+  revealCurrentWindow()
 }
 
 function devServerUrl() {
@@ -463,7 +528,11 @@ function createLoginWindowAndShow() {
   })
 }
 
-async function createMainWindow() {
+function persistEditorBounds(window) {
+  saveEditorBounds(app.getPath('userData'), window)
+}
+
+async function createEditorWindow(projectPath) {
   if (!isCompanyId(activeCompanyId)) {
     throw new Error('Cannot open the simulator window without a company id')
   }
@@ -471,11 +540,13 @@ async function createMainWindow() {
   closePromptPending = false
 
   const isMac = process.platform === 'darwin'
+  const bounds = readEditorBounds(app.getPath('userData'))
   const window = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 1280,
-    minHeight: 640,
+    width: bounds.width,
+    height: bounds.height,
+    ...(Number.isFinite(bounds.x) && Number.isFinite(bounds.y) ? { x: bounds.x, y: bounds.y } : { center: true }),
+    minWidth: EDITOR_MIN_WIDTH,
+    minHeight: EDITOR_MIN_HEIGHT,
     show: false,
     title: 'Factory Simulator',
     icon: path.join(__dirname, 'icon.ico'),
@@ -495,7 +566,10 @@ async function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [`${COMPANY_ID_ARG_PREFIX}${activeCompanyId}`],
+      additionalArguments: [
+        `${COMPANY_ID_ARG_PREFIX}${activeCompanyId}`,
+        `${PROJECT_PATH_ARG_PREFIX}${encodeURIComponent(projectPath)}`,
+      ],
       // 포커스가 없거나 가려지거나, 스플래시 동안 숨겨져 있어도 프레임·타이머가 줄어들지 않게 한다
       backgroundThrottling: false,
     },
@@ -503,6 +577,12 @@ async function createMainWindow() {
   mainWindow = window
 
   lockNavigation(window)
+
+  if (bounds.isMaximized) {
+    window.once('ready-to-show', () => {
+      if (!window.isDestroyed()) window.maximize()
+    })
+  }
 
   window.webContents.on('did-start-loading', () => {
     if (mainWindow !== window || revealed || latestSplashProgress.done) return
@@ -528,12 +608,27 @@ async function createMainWindow() {
 
   window.once('ready-to-show', () => {
     painted = true
-    revealMainWindow()
+    revealCurrentWindow()
     scheduleReadyFallback(window)
   })
 
+  let boundsTimer = null
+  const scheduleBoundsSave = () => {
+    if (window.isDestroyed()) return
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => {
+      boundsTimer = null
+      persistEditorBounds(window)
+    }, 250)
+  }
+  window.on('move', scheduleBoundsSave)
+  window.on('resize', scheduleBoundsSave)
+  window.on('maximize', scheduleBoundsSave)
+  window.on('unmaximize', scheduleBoundsSave)
+
   window.on('close', (event) => {
-    if (allowMainWindowClose) {
+    persistEditorBounds(window)
+    if (allowMainWindowClose || isQuitting) {
       allowMainWindowClose = false
       return
     }
@@ -545,21 +640,79 @@ async function createMainWindow() {
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null
     setSimulationPowerSave(false)
+    if (isQuitting || transitioning || workspaceOpening || projectOpening) return
+    transitioning = true
+    void showOrCreateManager()
+      .catch((error) => {
+        console.error('Failed to return to the project manager:', error)
+      })
+      .finally(() => {
+        transitioning = false
+      })
   })
 
-  await loadRenderer(window, { companyId: activeCompanyId })
+  await loadRenderer(window, { window: 'editor', companyId: activeCompanyId })
+}
+
+async function createManagerWindowAndLoad() {
+  if (!isCompanyId(activeCompanyId)) {
+    throw new Error('Cannot open the project manager without a company id')
+  }
+
+  const window = createManagerWindow({
+    companyId: activeCompanyId,
+    companyIdArgPrefix: COMPANY_ID_ARG_PREFIX,
+  })
+  managerWindow = window
+  lockNavigation(window)
+  window.setSkipTaskbar(false)
+
+  window.once('ready-to-show', () => {
+    if (managerWindow !== window) return
+    painted = true
+    revealCurrentWindow()
+  })
+
+  window.on('closed', () => {
+    if (managerWindow === window) managerWindow = null
+  })
+
+  await loadRenderer(window, { window: 'manager', companyId: activeCompanyId })
+}
+
+async function showOrCreateManager() {
+  if (!isCompanyId(activeCompanyId)) {
+    await returnToLogin()
+    return
+  }
+
+  if (managerWindow && !managerWindow.isDestroyed()) {
+    managerWindow.setSkipTaskbar(false)
+    if (managerWindow.isMinimized()) managerWindow.restore()
+    managerWindow.show()
+    managerWindow.focus()
+    closeSplash()
+    return
+  }
+
+  resetRevealState()
+  await createManagerWindowAndLoad()
 }
 
 async function startWorkspace(companyId) {
   if (workspaceOpening && activeCompanyId === companyId) return
-  if (revealed && mainWindow && !mainWindow.isDestroyed() && activeCompanyId === companyId) {
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
+  if (
+    managerWindow
+    && !managerWindow.isDestroyed()
+    && activeCompanyId === companyId
+    && (!mainWindow || mainWindow.isDestroyed())
+  ) {
+    managerWindow.setSkipTaskbar(false)
+    if (managerWindow.isMinimized()) managerWindow.restore()
+    managerWindow.show()
+    managerWindow.focus()
     closeSplash()
-    const login = loginWindow
-    loginWindow = null
-    closeWindow(login)
+    closeLoginWindow()
     return
   }
 
@@ -567,7 +720,7 @@ async function startWorkspace(companyId) {
   workspaceOpening = true
   activeCompanyId = companyId
   resetRevealState()
-  // 로그인 창은 메인 창이 준비되면 revealMainWindow 가 닫는다.
+  // 로그인 창은 매니저가 준비되면 revealManagerWindow 가 닫는다.
   // 프로젝트 매니저는 3D 워밍업 전에 띄우므로 두 번째 스플래시는 쓰지 않는다.
 
   try {
@@ -576,8 +729,13 @@ async function startWorkspace(companyId) {
       mainWindow = null
       closeWindowWithoutPrompt(previous)
     }
+    if (managerWindow && !managerWindow.isDestroyed()) {
+      const previous = managerWindow
+      managerWindow = null
+      closeWindow(previous)
+    }
 
-    await createMainWindow()
+    await createManagerWindowAndLoad()
   } catch (error) {
     workspaceOpening = false
     activeCompanyId = null
@@ -593,15 +751,60 @@ async function startWorkspace(companyId) {
   }
 }
 
+async function openProjectEditor(projectPath) {
+  if (typeof projectPath !== 'string' || !projectPath.trim()) {
+    throw new Error('Invalid project path')
+  }
+  if (!isCompanyId(activeCompanyId)) {
+    throw new Error('Cannot open the editor window without a company id')
+  }
+  if (projectOpening) return
+
+  projectOpening = true
+  transitioning = true
+  resetRevealState()
+  showSplash()
+  sendProgressToSplash({
+    percent: 0,
+    done: false,
+    status: 'LOADING PROJECT DATA',
+    detail: 'OPENING PROJECT',
+  })
+  hideManager()
+
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const previous = mainWindow
+      mainWindow = null
+      closeWindowWithoutPrompt(previous)
+    }
+    await createEditorWindow(projectPath.trim())
+  } catch (error) {
+    closeSplash()
+    await showOrCreateManager()
+    throw error
+  } finally {
+    projectOpening = false
+    transitioning = false
+  }
+}
+
 async function returnToLogin() {
   if (transitioning) return
-  if (loginWindow && !loginWindow.isDestroyed() && loginWindow.isVisible() && (!mainWindow || mainWindow.isDestroyed())) {
+  if (
+    loginWindow
+    && !loginWindow.isDestroyed()
+    && loginWindow.isVisible()
+    && (!mainWindow || mainWindow.isDestroyed())
+    && (!managerWindow || managerWindow.isDestroyed())
+  ) {
     loginWindow.focus()
     return
   }
 
   transitioning = true
   workspaceOpening = false
+  projectOpening = false
   activeCompanyId = null
   setSimulationPowerSave(false)
   clearReadyFallback()
@@ -615,6 +818,12 @@ async function returnToLogin() {
       closeWindowWithoutPrompt(previous)
     }
 
+    if (managerWindow && !managerWindow.isDestroyed()) {
+      const previous = managerWindow
+      managerWindow = null
+      closeWindow(previous)
+    }
+
     closeSplash()
     resetRevealState()
   } finally {
@@ -626,6 +835,7 @@ function start() {
   resetRevealState()
   activeCompanyId = null
   workspaceOpening = false
+  projectOpening = false
   transitioning = false
 
   showSplash()
@@ -642,7 +852,7 @@ function start() {
 }
 
 ipcMain.handle(READY_CHANNEL, (event) => {
-  if (!isFromWindow(event, mainWindow)) {
+  if (!isFromWindow(event, mainWindow) && !isFromWindow(event, managerWindow)) {
     throw new Error('Unauthorized renderer-ready request')
   }
 
@@ -671,6 +881,7 @@ ipcMain.handle(QUIT_CHANNEL, (event) => {
   if (!window) {
     throw new Error('Unauthorized quit request')
   }
+  isQuitting = true
   allowMainWindowClose = true
   closePromptPending = false
   app.quit()
@@ -686,6 +897,7 @@ ipcMain.handle(ALLOW_CLOSE_CHANNEL, (event, reason) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
     return
   }
+  isQuitting = true
   app.quit()
 })
 
@@ -765,8 +977,16 @@ ipcMain.handle(OPEN_WORKSPACE_CHANNEL, async (event, companyId) => {
   await startWorkspace(companyId)
 })
 
+ipcMain.handle(OPEN_PROJECT_WINDOW_CHANNEL, async (event, projectPath) => {
+  if (!isFromWindow(event, managerWindow)) {
+    throw new Error('Unauthorized open-project-window request')
+  }
+
+  await openProjectEditor(projectPath)
+})
+
 ipcMain.handle(SWITCH_COMPANY_CHANNEL, async (event) => {
-  if (!isFromWindow(event, mainWindow)) {
+  if (!isFromWindow(event, mainWindow) && !isFromWindow(event, managerWindow)) {
     throw new Error('Unauthorized switch-company request')
   }
 
@@ -774,7 +994,11 @@ ipcMain.handle(SWITCH_COMPANY_CHANNEL, async (event) => {
 })
 
 ipcMain.on(GET_COMPANY_ID_CHANNEL, (event) => {
-  if (!isFromWindow(event, mainWindow) && !isFromWindow(event, loginWindow)) {
+  if (
+    !isFromWindow(event, mainWindow)
+    && !isFromWindow(event, managerWindow)
+    && !isFromWindow(event, loginWindow)
+  ) {
     event.returnValue = null
     return
   }
@@ -786,6 +1010,7 @@ registerProjectIpc({
   ipcMain,
   isFromWindow,
   getMainWindow: () => mainWindow,
+  getWorkspaceWindows: () => [mainWindow, managerWindow],
 })
 
 function installAppMenu() {
@@ -834,7 +1059,14 @@ app.whenReady().then(() => {
 
   start()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) start()
+    if (BrowserWindow.getAllWindows().length > 0) return
+    if (isCompanyId(activeCompanyId)) {
+      void showOrCreateManager().catch((error) => {
+        console.error('Failed to restore the project manager:', error)
+      })
+      return
+    }
+    start()
   })
 }).catch((error) => {
   console.error('Failed to initialize the simulator app:', error)
@@ -842,13 +1074,19 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', (event) => {
-  if (allowMainWindowClose) return
-  if (!mainWindow || mainWindow.isDestroyed()) return
-  event.preventDefault()
-  requestRendererClose(mainWindow, 'quit')
+  if (isQuitting || allowMainWindowClose) {
+    isQuitting = true
+    return
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    event.preventDefault()
+    requestRendererClose(mainWindow, 'quit')
+    return
+  }
+  isQuitting = true
 })
 
 app.on('window-all-closed', () => {
-  if (transitioning || workspaceOpening) return
+  if (transitioning || workspaceOpening || projectOpening) return
   if (process.platform !== 'darwin') app.quit()
 })

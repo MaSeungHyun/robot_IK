@@ -23,7 +23,6 @@ import { isTypingInField } from "@/lib/keyboard";
 import { useViewportOverlayAnchor } from "@/lib/viewportChrome";
 import { useSceneStore } from "@/stores/useSceneStore";
 
-
 type Reading = {
   fps: number;
   cpu: number;
@@ -138,6 +137,7 @@ export function PerfCollector() {
 
   return null;
 }
+
 const COLORS = {
   fps: "#00ff00",
   cpu: "#00acff",
@@ -146,7 +146,8 @@ const COLORS = {
   triangles: "#ffff00",
   geometries: "#ff00ff",
   textures: "#000000",
-}; /** 120 s of history at 4 Hz, kept outside React (fixed-size ring buffers). */
+};
+/** 120 s of history at 4 Hz, kept outside React (fixed-size ring buffers). */
 const HISTORY = 480;
 const TRENDS = [
   { key: "fps", label: "FPS", format: (v: number) => v.toFixed(0) },
@@ -180,6 +181,7 @@ const history = {
     TRENDS.map(({ key }) => [key, new Float32Array(HISTORY)]),
   ) as Record<TrendKey, Float32Array>,
 };
+
 function pushHistory(reading: Reading) {
   for (const { key } of TRENDS)
     history.series[key][history.head] = reading[key];

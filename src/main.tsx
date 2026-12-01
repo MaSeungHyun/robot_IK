@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { isElectronLoginWindow, isElectronSplashWindow } from "@/lib/isElectron";
+import { isElectronLoginWindow, isElectronManagerWindow, isElectronSplashWindow } from "@/lib/isElectron";
 import "./index.css";
 
 const root = createRoot(document.getElementById("root")!);
@@ -19,6 +19,14 @@ if (isElectronSplashWindow()) {
     root.render(
       <StrictMode>
         <CompanyLoginWindow />
+      </StrictMode>,
+    ),
+  );
+} else if (isElectronManagerWindow()) {
+  void import("@/ui/project/ProjectManagerWindow").then(({ default: ProjectManagerWindow }) =>
+    root.render(
+      <StrictMode>
+        <ProjectManagerWindow />
       </StrictMode>,
     ),
   );

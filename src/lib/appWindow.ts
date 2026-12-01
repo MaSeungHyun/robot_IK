@@ -33,8 +33,12 @@ interface ElectronAppApi {
   onSplashProgress?: (callback: (payload: SplashProgress) => void) => () => void;
   /** 시뮬레이션이 실행 중이면 OS가 앱을 절전하지 않게 한다 */
   setSimulationPowerSave?: (enabled: boolean) => void;
-  /** 로그인 창에서 선택한 회사로 시뮬레이터 창을 연다 */
+  /** 로그인 창에서 선택한 회사로 프로젝트 매니저 창을 연다 */
   openWorkspace?: (companyId: CompanyId) => Promise<void>;
+  /** 매니저에서 선택한 프로젝트를 편집기 창으로 연다 */
+  openProjectWindow?: (projectPath: string) => Promise<void>;
+  /** 편집기 창이 열릴 때 메인 프로세스가 넘겨 준 프로젝트 경로 */
+  pendingProjectPath?: string | null;
   /** 시뮬레이터 창을 닫고 로그인 창으로 돌아간다 */
   switchCompany?: () => Promise<void>;
   /** 앱을 종료한다 */
@@ -187,7 +191,20 @@ export function readPreloadCompanyId(): CompanyId | null {
   return isCompanyId(value) ? value : null;
 }
 
-/** 로그인 창에서 시뮬레이터 창을 연다. Electron API가 없으면 false */
+/** 편집기 창이 열릴 때 메인이 넘겨 준 프로젝트 경로 */
+export function readPendingProjectPath() {
+  const path = window.electronApp?.pendingProjectPath;
+  return typeof path === "string" && path.trim() ? path : null;
+}
+
+/** 프로젝트 매니저에서 편집기 창을 연다. 지원되지 않으면 false. */
+export function openProjectEditorWindow(projectPath: string) {
+  const api = window.electronApp?.openProjectWindow;
+  if (!api) return false;
+  void api(projectPath).catch((error: unknown) => console.error("Failed to open the project editor window:", error));
+  return true;
+}
+
 export function openWorkspaceWindow(companyId: CompanyId) {
   const api = window.electronApp?.openWorkspace;
   if (!api || !isCompanyId(companyId)) return Promise.resolve(false);

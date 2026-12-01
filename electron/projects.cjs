@@ -406,12 +406,25 @@ function wrap(fn) {
   }
 }
 
-function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow }) {
-  const fromMain = (event) => isFromWindow(event, getMainWindow())
+function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow, getWorkspaceWindows }) {
+  const workspaceWindows = () => {
+    if (typeof getWorkspaceWindows === "function") {
+      return getWorkspaceWindows().filter((window) => window && !window.isDestroyed())
+    }
+    const main = typeof getMainWindow === "function" ? getMainWindow() : null
+    return main && !main.isDestroyed() ? [main] : []
+  }
+  const fromWorkspace = (event) => workspaceWindows().some((window) => isFromWindow(event, window))
+  const dialogWindow = (event) => workspaceWindows().find((window) => isFromWindow(event, window))
 
   const guard = (handler) => async (event, ...args) => {
-    if (!fromMain(event)) return fail(new Error("Unauthorized project request"))
+    if (!fromWorkspace(event)) return fail(new Error("Unauthorized project request"))
     return handler(...args)
+  }
+
+  const guardEvent = (handler) => async (event, ...args) => {
+    if (!fromWorkspace(event)) return fail(new Error("Unauthorized project request"))
+    return handler(event, ...args)
   }
 
   ipcMain.handle("simulator:projects-root", guard(wrap(() => ({ root: simulatorRoot(), projects: projectsRoot() }))))
@@ -423,9 +436,9 @@ function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow }) {
   ipcMain.handle("simulator:projects-delete", guard(wrap((projectPath) => deleteProject(projectPath))))
   ipcMain.handle("simulator:projects-rename", guard(wrap(({ path: projectPath, name }) => renameProject(projectPath, name))))
   ipcMain.handle("simulator:projects-migrate", guard(wrap((payload) => migrateTemplates(payload ?? {}))))
-  ipcMain.handle("simulator:projects-choose-location", guard(async () => {
+  ipcMain.handle("simulator:projects-choose-location", guardEvent(async (event) => {
     try {
-      const window = getMainWindow()
+      const window = dialogWindow(event)
       ensureDir(projectsRoot())
       const result = await dialog.showOpenDialog(window, {
         title: "프로젝트 위치 선택",
@@ -443,9 +456,9 @@ function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow }) {
     shell.openPath(projectsRoot())
     return { revealed: true, path: projectsRoot() }
   })))
-  ipcMain.handle("simulator:projects-pick", guard(async () => {
+  ipcMain.handle("simulator:projects-pick", guardEvent(async (event) => {
     try {
-      const data = await pickProject(getMainWindow())
+      const data = await pickProject(dialogWindow(event))
       return ok(data)
     } catch (error) {
       return fail(error)

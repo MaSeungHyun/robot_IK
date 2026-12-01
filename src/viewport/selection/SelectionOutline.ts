@@ -13,23 +13,38 @@ import {
 import type { SceneInstances } from "@/viewport/instancing/SceneInstances";
 import { outlineWarmupMaterials } from "@/viewport/selection/SilhouetteOutlinePass";
 
-/** 선택 아웃라인 기본 색 (밝은 시안 블루, 글로우·틴트). */
-export const OUTLINE_COLOR = 0x4db8ff;
+/** 선택 아웃라인 글로우 색 (채도 있는 딥 블루 후광). */
+export const OUTLINE_COLOR = 0x2a6bff;
 
-/** 보이는 실루엣 코어 색 (거의 흰색). 커스텀 색은 OUTLINE_CORE_MIX로 밝힌다. */
-export const OUTLINE_CORE_COLOR = 0xeff8ff;
+/** 보이는 실루엣 코어 색 (얇고 선명한 라이트 시안, 거의 흰색에 가깝게 빛남). */
+export const OUTLINE_CORE_COLOR = 0xd8f4ff;
 
 /** 커스텀 아웃라인 색을 코어로 밝힐 때 흰색으로 섞는 비율. */
-export const OUTLINE_CORE_MIX = 0.72;
+export const OUTLINE_CORE_MIX = 0.55;
 
-/** 코어 선 두께 (CSS 픽셀). 선택·연결(링크) 아웃라인에 같이 쓴다. */
-export const OUTLINE_CORE_WIDTH_PX = 6;
+/** 코어 선 두께 (CSS 픽셀). 얇고 선명하게. */
+export const OUTLINE_CORE_WIDTH_PX = 3.5;
 
-/** 글로우 후광 두께 (CSS 픽셀). 마스크를 팽창해 실루엣 바깥으로 번짐을 만든다. 코어의 두 배에 맞춰 비율을 유지한다. */
-export const OUTLINE_GLOW_WIDTH_PX = 20;
+/** 글로우 후광 두께 (CSS 픽셀). 코어보다 넓고 부드럽게 바깥으로 번지게. */
+export const OUTLINE_GLOW_WIDTH_PX = 36;
 
 /** 보이는 실루엣 글로우 불투명도. */
-export const OUTLINE_GLOW_OPACITY = 0.9;
+export const OUTLINE_GLOW_OPACITY = 1;
+
+/** 글로우 디스크 가중 샤프니스. 낮을수록 바깥 링이 살아 폴오프가 부드럽다. */
+export const OUTLINE_GLOW_SHARP = 1.35;
+
+/** 글로우 커버리지 게인. */
+export const OUTLINE_GLOW_GAIN = 2.8;
+
+/**
+ * 가산 글로우를 부드럽게 클램프하는 계수. 0이면 순수 가산(흰색으로 클립), 1이면 스크린 블렌드.
+ * 글로우는 이 값으로 블루 채도를 유지하고, 코어는 OUTLINE_CORE_ADD_CLAMP로 더 밝게 더한다.
+ */
+export const OUTLINE_ADD_CLAMP = 0.8;
+
+/** 코어 가산 클램프. 글로우보다 낮춰 라이트 시안 선이 밝게 보이게 한다. */
+export const OUTLINE_CORE_ADD_CLAMP = 0.25;
 
 /** 선택이 바뀐 뒤 비인스턴스 메시(스캐너·도어·AMR 램프 등)를 다시 찾는 첫 간격 (프레임). 비동기 로드로 늦게 붙는 메시를 잡는다. */
 const DIRECT_RESCAN_FIRST_FRAMES = 15;

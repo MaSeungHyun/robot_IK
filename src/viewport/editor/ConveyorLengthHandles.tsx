@@ -2,6 +2,7 @@ import { Html } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
+import { useOverlayHelper } from "@/viewport/useOverlayHelper";
 import { Plane, Raycaster, Vector2, Vector3, type Camera, type Group } from "three";
 import { CONVEYOR_LAYOUT } from "@/constants/conveyorLayoutConfig";
 import { snapRailInOutLength } from "@/constants/railInOutConveyor";
@@ -70,6 +71,8 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
   const pendingRef = useRef<PointerEvent | null>(null);
   const startHandle = useRef<Group>(null);
   const endHandle = useRef<Group>(null);
+  const root = useRef<Group>(null);
+  useOverlayHelper(root);
   const labelRef = useRef<HTMLDivElement>(null);
   const listenersRef = useRef<{ move: (e: PointerEvent) => void; up: (e: PointerEvent) => void; key: (e: KeyboardEvent) => void; controls?: { enabled: boolean }; wasEnabled?: boolean; cursor?: string } | null>(null);
 
@@ -250,7 +253,7 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
   ];
 
   return (
-    <group userData={{ noOutline: true }}>
+    <group ref={root} userData={{ noOutline: true }}>
       {ends.map((item) => {
         const active = activeEnd === item.id;
         const over = hover === item.id || active;
@@ -264,11 +267,11 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
               onPointerOut={() => { setHover((current) => (current === item.id ? null : current)); if (!activeEnd) document.body.style.cursor = ""; }}
             >
               <cylinderGeometry args={[0.11, 0.11, 0.08, 18]} />
-              <meshBasicMaterial color={color} transparent opacity={0.95} depthTest={false} />
+              <meshBasicMaterial color={color} transparent opacity={0.95} depthTest={false} toneMapped={false} fog={false} />
             </mesh>
             <mesh rotation={[0, 0, 0]} position={[0, 0, 0]} raycast={() => {}}>
               <boxGeometry args={[0.32, 0.045, 0.06]} />
-              <meshBasicMaterial color={color} transparent opacity={0.95} depthTest={false} />
+              <meshBasicMaterial color={color} transparent opacity={0.95} depthTest={false} toneMapped={false} fog={false} />
             </mesh>
             {active && (
               <Html center sprite distanceFactor={8} style={{ pointerEvents: "none" }}>

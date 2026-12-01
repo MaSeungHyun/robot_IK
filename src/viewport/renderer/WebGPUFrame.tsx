@@ -5,6 +5,7 @@ import { BufferGeometry } from "three";
 import type { InstancedBufferAttribute, InterleavedBufferAttribute, Material, Object3D } from "three";
 import { hasActiveOutlines } from "@/viewport/selection/SelectionOutline";
 import {
+  compositeWebGPUOutline,
   preloadWebGPUOutlines,
   renderWebGPUOutlines,
   rewarmWebGPUOutlineScene,
@@ -24,7 +25,10 @@ let overlayComposite: typeof import("@/viewport/renderer/overlayCompositeWebGPU"
  * 기즈모 렌더가 내부 프레임버퍼를 캔버스 전체로 다시 블릿하므로, 그보다 먼저 캔버스에 그린 오버레이는 지워진다.
  */
 const OVERLAY_PRIORITY = 3;
+/** 아웃라인 디스플레이 합성: 축 기즈모 블릿(2) 뒤, 오버레이(3) 앞. */
+const OUTLINE_COMPOSITE_PRIORITY = 2.5;
 let reportedOverlayError = false;
+let reportedOutlineCompositeError = false;
 
 /** 모델 로드·설비 배치 뒤 아웃라인용 파이프라인을 다시 프리컴파일하기까지 기다리는 시간 (ms). 연속 편집을 한 번으로 묶는다. */
 const OUTLINE_REWARM_DEBOUNCE_MS = 1200;
@@ -206,6 +210,14 @@ export default function WebGPUFrame() {
       reportedError = true;
     }
   }, 1);
+  useFrame(({ gl }) => {
+    try {
+      compositeWebGPUOutline(gl as never);
+    } catch (error) {
+      if (!reportedOutlineCompositeError) console.error("[WebGPU] outline composite failed", error);
+      reportedOutlineCompositeError = true;
+    }
+  }, OUTLINE_COMPOSITE_PRIORITY);
   useFrame(({ gl, scene, camera }) => {
     if (!overlayComposite) return;
     try {

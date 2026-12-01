@@ -21,6 +21,7 @@ export default function Select<T extends string>({
   disabled = false,
 }: Props<T>) {
   const current = options.find((option) => option.value === value)?.label;
+
   return (
     <RadixSelect.Root
       value={value}

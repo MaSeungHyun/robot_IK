@@ -3,9 +3,11 @@ import {
   BufferAttribute,
   BufferGeometry,
   BoxGeometry,
+  DoubleSide,
   ExtrudeGeometry,
   Group,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Shape,
   Vector3,
@@ -31,8 +33,20 @@ const padMaterial = new MeshStandardMaterial({ color: SHIP_RED, transparent: tru
 export const CONVEYOR_ARROW_COLORS = { normal: "#e4e4e7", inbound: "#02dfef", outbound: SHIP_RED } as const;
 type ArrowKind = keyof typeof CONVEYOR_ARROW_COLORS;
 const arrowMaterials = Object.fromEntries(
-  Object.entries(CONVEYOR_ARROW_COLORS).map(([kind, color]) => [kind, new MeshStandardMaterial({ color, roughness: 0.8 })]),
-) as Record<ArrowKind, MeshStandardMaterial>;
+  Object.entries(CONVEYOR_ARROW_COLORS).map(([kind, color]) => [
+    kind,
+    new MeshBasicMaterial({
+      color,
+      toneMapped: false,
+      fog: false,
+      side: DoubleSide,
+      // Pull toward the camera so the thin chevron does not z-fight the belt at grazing angles.
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  ]),
+) as Record<ArrowKind, MeshBasicMaterial>;
 const arrowKind = (role: ConveyorRole): ArrowKind => (shipsOut(role) ? "outbound" : role === "inbound" ? "inbound" : "normal");
 /** Flat chevron pointing along +z (belt flow), `size` m wide. */
 function chevron(size: number) {
@@ -47,7 +61,16 @@ function chevron(size: number) {
   const geometry = new ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: false });
   // Shape XY -> floor XZ (shape +Y = belt +Z).
   geometry.rotateX(Math.PI / 2);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
   return geometry;
+}
+
+function styleArrowMesh(mark: Mesh) {
+  mark.castShadow = false;
+  mark.receiveShadow = false;
+  mark.frustumCulled = false;
+  mark.renderOrder = 1;
 }
 function shipsOut(role: ConveyorRole) { return role === "outbound" || role === "ship"; }
 const arrowGeometry = chevron(C.beltWidth * 0.55);
@@ -63,13 +86,15 @@ export function conveyorArrows(turn: ConveyorTurn = "straight", role: ConveyorRo
   if (group) return group;
   group = new Group();
   group.userData.noOutline = true;
+  group.frustumCulled = false;
   const material = arrowMaterials[arrowKind(role)];
-  const top = C.height + 0.008;
+  const top = C.height + 0.02;
   const length = turn === "straight" ? C.length : beltLength({ x: 0, z: 0, yaw: 0, conveyorTurn: turn });
   const count = Math.max(1, Math.round(length / 4));
   for (let i = 0; i < count; i++) {
     const s = (length * (i + 0.5)) / count;
     const mark = new Mesh(arrowGeometry, material);
+    styleArrowMesh(mark);
     if (turn === "straight") mark.position.set(0, top, s - length / 2);
     else {
       const p = beltLocalPoint({ conveyorTurn: turn }, s);
@@ -97,11 +122,13 @@ const FLOW_ARROW_POOL = 12;
 /** Reusable arrow meshes (shared geometry/material). Layout updates position/visibility only. */
 export function createPooledFlowArrows(role: ConveyorRole) {
   const group = new Group(), material = arrowMaterials[arrowKind(role)];
-  // Editor flow marks are overlays, not part of the equipment silhouette.
+  // Editor flow marks sit on the belt (scene, not overlay) so cargo can occlude them.
   group.userData.noOutline = true;
+  group.frustumCulled = false;
   for (let i = 0; i < FLOW_ARROW_POOL; i++) {
     const mark = new Mesh(arrowGeometry, material);
     mark.visible = false;
+    styleArrowMesh(mark);
     mark.userData.noOutline = true;
     group.add(mark);
   }

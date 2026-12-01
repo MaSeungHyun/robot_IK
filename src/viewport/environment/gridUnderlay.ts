@@ -27,6 +27,8 @@ export function applyGridUnderlay(material: Material | Material[] | undefined) {
     item.blendDstAlpha = OneMinusSrcAlphaFactor;
     item.depthTest = false;
     item.depthWrite = false;
+    item.toneMapped = false;
+    (item as typeof item & { fog?: boolean }).fog = false;
     item.polygonOffset = false;
     item.needsUpdate = true;
   }

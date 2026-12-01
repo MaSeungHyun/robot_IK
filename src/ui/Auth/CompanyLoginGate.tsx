@@ -110,14 +110,9 @@ export default function CompanyLoginGate({ layout = "overlay" }: CompanyLoginGat
       {/* 우측 로그인 + 빠른 회사 계정 입장 패널 */}
       <div className="relative flex items-center justify-center bg-bg-primary px-6 py-10 sm:px-12">
         <div className="w-full max-w-[400px]">
-          <div className="mb-8 text-center">
-            <p className="text-[11px] font-semibold tracking-[0.18em] text-brand-primary lg:hidden">
-              GRAPICAR · FACTORY SIMULATOR
-            </p>
-            <h1 id="company-login-title" className="mt-2 text-2xl font-semibold tracking-tight text-text-primary">
-              워크스페이스 로그인
-            </h1>
-          </div>
+          {/* <div className="mb-8 text-center flex items-center justify-center">
+            <img src={logo} alt="Grapicar Twin Studio" className="h-12" />
+          </div>   */}
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div>

@@ -6,6 +6,7 @@ import {
 } from "@/stores/useSceneStore";
 import { useHudStore } from "@/stores/useHudStore";
 import { applyToIds } from "@/stores/actions/applyEquipmentSettings";
+import Checkbox from "@/components/Checkbox";
 import Select from "@/components/Select";
 import Panel from "@/ui/Hud/_components/Panel";
 import EquipmentDetails from "@/ui/Hud/equipment/details/EquipmentDetails";
@@ -142,14 +143,12 @@ export default function ObjectPropertiesPanel({
               <section className="mt-5 border-t border-white/10 pt-4">
                 <h3 className="mb-3 text-xs text-text-primary">공통 설정</h3>
                 <label className="flex items-center gap-2 text-xs text-text-primary">
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    label="작동 활성화"
                     checked={settings.enabled}
-                    ref={(el) => {
-                      if (el) el.indeterminate = enabledMixed;
-                    }}
-                    onChange={(e) =>
-                      applyToIds(ids, () => ({ enabled: e.currentTarget.checked }))
+                    indeterminate={enabledMixed}
+                    onCheckedChange={(checked) =>
+                      applyToIds(ids, () => ({ enabled: checked }))
                     }
                   />
                   작동 활성화

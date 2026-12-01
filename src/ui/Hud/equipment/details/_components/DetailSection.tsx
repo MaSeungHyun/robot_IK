@@ -2,12 +2,23 @@ import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Collapsible } from "radix-ui";
 
-type Props = { title: string; children: ReactNode; collapsible?: boolean };
+type Props = {
+  title: string;
+  children: ReactNode;
+  /** 제목 오른쪽 액션(예: 모디파이어 + 버튼). */
+  action?: ReactNode;
+  collapsible?: boolean;
+};
 
 const SECTION = "mt-2 rounded-[3px] border border-white/10 px-2.5 py-2";
-const TITLE = "mb-1.5 text-xs font-semibold text-text-primary";
+const TITLE = "text-xs font-semibold text-text-primary";
 
-export default function DetailSection({ title, children, collapsible = false }: Props) {
+export default function DetailSection({
+  title,
+  children,
+  action,
+  collapsible = false,
+}: Props) {
   if (collapsible) {
     return (
       <Collapsible.Root className={SECTION}>
@@ -17,15 +28,22 @@ export default function DetailSection({ title, children, collapsible = false }: 
             <ChevronDown size={12} className="text-text-secondary transition-transform group-data-[state=open]:rotate-180" />
           </Collapsible.Trigger>
         </h3>
-        <Collapsible.Content className="mt-1.5 space-y-2 text-[11px] text-text-secondary">{children}</Collapsible.Content>
+        <Collapsible.Content className="mt-1.5 space-y-2 text-[11px] text-text-secondary">
+          {children}
+        </Collapsible.Content>
       </Collapsible.Root>
     );
   }
 
   return (
     <section className={SECTION} aria-label={title}>
-      <h3 className={TITLE}>{title}</h3>
-      <div className="text-[11px] text-text-secondary">{children}</div>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className={TITLE}>{title}</h3>
+        {action}
+      </div>
+      {children != null && children !== false && (
+        <div className="mt-1.5 text-[11px] text-text-secondary">{children}</div>
+      )}
     </section>
   );
 }

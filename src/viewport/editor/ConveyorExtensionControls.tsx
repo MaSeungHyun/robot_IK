@@ -1,5 +1,7 @@
 import { Html, Line } from "@react-three/drei";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import type { Group } from "three";
+import { useOverlayHelper } from "@/viewport/useOverlayHelper";
 import { useShallow } from "zustand/react/shallow";
 import Button from "@/components/Button";
 import { useSceneStore } from "@/stores/useSceneStore";
@@ -80,11 +82,12 @@ export default function ConveyorExtensionControls({ entity }: { entity: SceneEqu
       z: 0,
     },
   ];
+  const overlay = useRef<Group>(null);
+  useOverlayHelper(overlay);
   // 입고/출고는 끝단 길이 핸들(ConveyorLengthHandles)을 쓰므로, 구간 추가 버튼이 겹치지 않게 숨긴다.
   if (railInOut) return null;
   return (
-    <group userData={{ noOutline: true }}>
-      {selected && !scanner && <Line points={points} color="#02dfef" lineWidth={3} />}
+    <group>
       {selected && !connected && hover && extension && (
         <group
           position={[extension.x, 0, extension.z]}
@@ -93,11 +96,13 @@ export default function ConveyorExtensionControls({ entity }: { entity: SceneEqu
           <ConveyorGhost turn={hover} />
         </group>
       )}
+      <group ref={overlay} userData={{ noOutline: true }}>
+      {selected && !scanner && <Line points={points} color="#02dfef" lineWidth={3} toneMapped={false} />}
       {selected && (
         <group position={[end.x, CONVEYOR_LAYOUT.height + 0.03, end.z]} rotation={[0, end.yaw, 0]}>
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
             <circleGeometry args={[0.065, 20]} />
-            <meshBasicMaterial color="#02dfef" />
+            <meshBasicMaterial color="#02dfef" toneMapped={false} fog={false} />
           </mesh>
           {!connected &&
             directions.map((direction) => (
@@ -136,6 +141,7 @@ export default function ConveyorExtensionControls({ entity }: { entity: SceneEqu
             ))}
         </group>
       )}
+      </group>
     </group>
   );
 }

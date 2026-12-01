@@ -2,6 +2,7 @@ import { applyToIds, bulkTargets } from "@/stores/actions/applyEquipmentSettings
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useShallow } from "zustand/react/shallow";
 import { ApplyAllButton } from "@/ui/Hud/object/BulkField";
+import Checkbox from "@/components/Checkbox";
 import InfoTip from "@/components/InfoTip";
 import { TOGGLE_INFO } from "@/ui/Hud/equipment/details/_components/settingInfo";
 
@@ -17,16 +18,14 @@ export default function EquipmentEnabledSetting({ id }: { id: string }) {
   return (
     <div className="mt-2 flex items-center justify-between gap-2">
       <label className="flex items-center gap-2 text-xs text-text-secondary">
-        <input
-          type="checkbox"
+        <Checkbox
+          label="작동 활성화"
           checked={enabled}
-          ref={(el) => { if (el) el.indeterminate = mixed; }}
-          onChange={(event) => {
-            const checked = event.currentTarget.checked;
-            applyToIds(ids, () => ({ enabled: checked }));
-          }}
+          indeterminate={mixed}
+          onCheckedChange={(checked) => applyToIds(ids, () => ({ enabled: checked }))}
         />
-        작동 활성화{mixed && " (혼합)"}<InfoTip text={TOGGLE_INFO.enabled} label="작동 활성화 설명" />
+        작동 활성화{mixed && " (혼합)"}
+        <InfoTip text={TOGGLE_INFO.enabled} label="작동 활성화 설명" />
       </label>
       <ApplyAllButton kind={kind} patch={() => ({ enabled })} />
     </div>

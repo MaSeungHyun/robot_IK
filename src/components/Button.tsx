@@ -19,7 +19,7 @@ export default function Button({
     <button
       {...props}
       className={cn(
-        "flex h-8 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:opacity-40 text-text-secondary",
+        "flex h-8 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:opacity-40 text-text-secondary cursor-pointer",
         danger
           ? "bg-fault text-white hover:bg-fault/80"
           : fill

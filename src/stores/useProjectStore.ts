@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { filterCatalogTemplates } from "@/constants/companyCatalogs";
 import { SCENE_TEMPLATES } from "@/constants/sceneTemplates";
 import { isProjectApiAvailable, projectClient } from "@/domain/project/projectClient";
-import { allowAppWindowClose, dismissAppWindowClose, switchCompanyWindow } from "@/lib/appWindow";
+import { allowAppWindowClose, dismissAppWindowClose, openProjectEditorWindow, switchCompanyWindow } from "@/lib/appWindow";
+import { isElectronEditorWindow, isElectronManagerWindow } from "@/lib/isElectron";
 import { loadTemplateProgressive } from "@/stores/actions/loadTemplate";
 import { buildSceneTemplate } from "@/stores/actions/exportSceneTemplate";
 import { stop } from "@/stores/actions/playback";
@@ -30,6 +31,11 @@ function templatesForCompany(companyId: CompanyId | null): SceneTemplate[] {
 
 function applyScene(scene: SceneTemplate) {
   loadTemplateProgressive(scene);
+}
+
+/** 매니저 창에서는 장면을 이 창에 올리지 않고 편집기 창을 연다. */
+function launchEditorIfManager(projectPath: string) {
+  return isElectronManagerWindow() && openProjectEditorWindow(projectPath);
 }
 
 interface ProjectState {
@@ -97,6 +103,8 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     switch (action) {
       case "browse":
         finalizeCloseToBrowser();
+        // 편집기 창에서는 같은 창에 목록을 그리지 않고, 창을 닫아 매니저를 다시 띄운다.
+        if (isElectronEditorWindow()) allowAppWindowClose("close");
         return;
       case "create":
         set({ creating: true, error: null });
@@ -158,11 +166,16 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         root: list.root,
         projectsDir: list.projectsDir ?? list.root,
         ready: true,
-        browsing: !get().current,
+        browsing: isElectronEditorWindow() ? false : isElectronManagerWindow() ? true : !get().current,
         busy: false,
       });
     } catch (error) {
-      set({ error: error instanceof Error ? error.message : String(error), ready: true, busy: false, browsing: !get().current });
+      set({
+        error: error instanceof Error ? error.message : String(error),
+        ready: true,
+        busy: false,
+        browsing: isElectronEditorWindow() ? false : isElectronManagerWindow() ? true : !get().current,
+      });
     }
   },
   refresh: async () => {
@@ -182,8 +195,13 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     try {
       const companyId = useCompanyStore.getState().companyId ?? undefined;
       const created = await client.create({ name, companyId, template, directory });
+      if (launchEditorIfManager(created.path)) {
+        set({ busy: false, creating: false });
+        await get().refresh();
+        return true;
+      }
       applyScene(created.scene);
-      set({ current: created, browsing: false, dirty: false, lastSavedAt: created.updatedAt, busy: false });
+      set({ current: created, browsing: false, dirty: false, lastSavedAt: created.updatedAt, busy: false, creating: false });
       await get().refresh();
       return true;
     } catch (error) {
@@ -197,6 +215,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     set({ busy: true, error: null });
     try {
       const opened = await client.open(projectPath);
+      if (launchEditorIfManager(opened.path)) {
+        set({ busy: false });
+        await get().refresh();
+        return true;
+      }
       applyScene(opened.scene);
       set({ current: opened, browsing: false, dirty: false, lastSavedAt: opened.updatedAt, busy: false });
       await get().refresh();
@@ -215,6 +238,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       if (!picked) {
         set({ busy: false });
         return false;
+      }
+      if (launchEditorIfManager(picked.path)) {
+        set({ busy: false });
+        await get().refresh();
+        return true;
       }
       applyScene(picked.scene);
       set({ current: picked, browsing: false, dirty: false, lastSavedAt: picked.updatedAt, busy: false });

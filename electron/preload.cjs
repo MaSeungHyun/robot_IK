@@ -21,6 +21,9 @@ const POWER_SAVE_CHANNEL = 'simulator:set-power-save'
 /** electron/main.cjs 의 OPEN_WORKSPACE_CHANNEL 과 같아야 한다 */
 const OPEN_WORKSPACE_CHANNEL = 'simulator:open-workspace'
 
+/** electron/main.cjs 의 OPEN_PROJECT_WINDOW_CHANNEL 과 같아야 한다 */
+const OPEN_PROJECT_WINDOW_CHANNEL = 'simulator:open-project-window'
+
 /** electron/main.cjs 의 SWITCH_COMPANY_CHANNEL 과 같아야 한다 */
 const SWITCH_COMPANY_CHANNEL = 'simulator:switch-company'
 
@@ -61,6 +64,9 @@ const GET_VERSION_CHANNEL = 'simulator:get-version'
 
 /** electron/main.cjs 의 COMPANY_ID_ARG_PREFIX 와 같아야 한다 */
 const COMPANY_ID_ARG_PREFIX = '--simulator-company='
+
+/** electron/main.cjs 의 PROJECT_PATH_ARG_PREFIX 와 같아야 한다 */
+const PROJECT_PATH_ARG_PREFIX = '--simulator-project='
 
 function isCompanyId(value) {
   return value === 'grapicar' || value === 'hyundai-wia'
@@ -115,6 +121,19 @@ function getCompanyId() {
   }
 }
 
+function getPendingProjectPath() {
+  const arg = process.argv.find((value) => typeof value === 'string' && value.startsWith(PROJECT_PATH_ARG_PREFIX))
+  if (!arg) return null
+  const encoded = arg.slice(PROJECT_PATH_ARG_PREFIX.length)
+  if (!encoded) return null
+  try {
+    const decoded = decodeURIComponent(encoded)
+    return decoded.trim() ? decoded : null
+  } catch {
+    return null
+  }
+}
+
 contextBridge.exposeInMainWorld('electronApp', {
   /** 첫 화면 준비 완료를 알린다. 메인 창이 실제로 보이면 resolve 된다 */
   ready: () => ipcRenderer.invoke(READY_CHANNEL).then(() => undefined),
@@ -134,11 +153,20 @@ contextBridge.exposeInMainWorld('electronApp', {
   setSimulationPowerSave: (enabled) => {
     ipcRenderer.send(POWER_SAVE_CHANNEL, Boolean(enabled))
   },
-  /** 로그인 창에서 선택한 회사로 시뮬레이터 창을 연다 */
+  /** 로그인 창에서 선택한 회사로 프로젝트 매니저 창을 연다 */
   openWorkspace: (companyId) => {
     if (!isCompanyId(companyId)) return Promise.reject(new Error('Invalid company id'))
     return ipcRenderer.invoke(OPEN_WORKSPACE_CHANNEL, companyId).then(() => undefined)
   },
+  /** 매니저에서 선택한 프로젝트를 편집기 창으로 연다 */
+  openProjectWindow: (projectPath) => {
+    if (typeof projectPath !== 'string' || !projectPath.trim()) {
+      return Promise.reject(new Error('Invalid project path'))
+    }
+    return ipcRenderer.invoke(OPEN_PROJECT_WINDOW_CHANNEL, projectPath).then(() => undefined)
+  },
+  /** 편집기 창이 열릴 때 메인 프로세스가 넘겨 준 프로젝트 경로 */
+  pendingProjectPath: getPendingProjectPath(),
   /** 시뮬레이터 창을 닫고 로그인 창으로 돌아간다 */
   switchCompany: () => ipcRenderer.invoke(SWITCH_COMPANY_CHANNEL).then(() => undefined),
   /** 앱을 종료한다 */

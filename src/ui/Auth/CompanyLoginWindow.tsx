@@ -3,6 +3,7 @@ import CompanyLoginGate from "@/ui/Auth/CompanyLoginGate";
 import { isMacAppWindow, syncTitleBarOverlay } from "@/lib/appWindow";
 import { isElectron } from "@/lib/isElectron";
 import { cn } from "@/lib/style";
+import logo from "@/assets/images/logo_grapicar@2x.png";
 
 /** 일렉트론 로그인 전용 창(?window=login). 3D 씬을 올리지 않는다 */
 export default function CompanyLoginWindow() {
@@ -24,7 +25,7 @@ export default function CompanyLoginWindow() {
             : "h-10 px-2 bg-bg-primary",
         )}
       >
-        <p className="min-w-0 truncate px-2">Factory Simulator</p>
+        <img src={logo} alt="Grapicar Twin Studio" className="h-6" />
       </header>
       <div className="relative min-h-0 flex-1">
         <CompanyLoginGate layout="page" />

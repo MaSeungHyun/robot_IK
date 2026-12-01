@@ -7,7 +7,9 @@ import {
   FloatType,
   Group,
   HalfFloatType,
+  NearestFilter,
   NoBlending,
+  NormalBlending,
   Mesh,
   NoToneMapping,
   PerspectiveCamera,
@@ -24,6 +26,7 @@ import {
 import {
   Fn,
   abs,
+  agxToneMapping,
   clamp,
   float,
   max,
@@ -32,8 +35,10 @@ import {
   positionView,
   screenUV,
   select,
+  sRGBTransferOETF,
   smoothstep,
   texture,
+  toneMappingExposure,
   uniform,
   uv,
   vec2,
@@ -42,7 +47,11 @@ import {
 } from "three/tsl";
 import { NodeMaterial, QuadMesh, type Node } from "three/webgpu";
 import {
+  OUTLINE_ADD_CLAMP,
+  OUTLINE_CORE_ADD_CLAMP,
+  OUTLINE_GLOW_GAIN,
   OUTLINE_GLOW_OPACITY,
+  OUTLINE_GLOW_SHARP,
   registeredOutlines,
 } from "@/viewport/selection/SelectionOutline";
 import { withoutOverlayLayer } from "@/viewport/overlayLayer";
@@ -55,6 +64,7 @@ type AnyRenderer = {
   setRenderTarget(target: unknown): void;
   getDrawingBufferSize(v: Vector2): Vector2;
   getPixelRatio(): number;
+  samples?: number;
   toneMapping: number;
   autoClear: boolean;
   getClearColor(c: Color): Color;
@@ -62,6 +72,7 @@ type AnyRenderer = {
   setClearColor(c: Color | number, a?: number): void;
   clear(): void;
   render(scene: Scene, camera: Camera): void;
+  _renderScene?(scene: object, camera: Camera, useFrameBufferTarget?: boolean): unknown;
 };
 
 type Compiler = AnyRenderer & {
@@ -88,20 +99,39 @@ export function createWebGPUOutline(opts: {
   let allocatedWidth = 0;
   let allocatedHeight = 0;
 
-  const sceneRT = new RenderTarget(1, 1, { type: HalfFloatType });
+  let sceneRT = new RenderTarget(1, 1, { type: HalfFloatType, samples: 0 });
   sceneRT.depthTexture = new DepthTexture(1, 1, FloatType);
   sceneRT.texture.name = "SilhouetteOutline.scene";
+  sceneRT.depthTexture.minFilter = NearestFilter;
+  sceneRT.depthTexture.magFilter = NearestFilter;
+  sceneRT.depthTexture.generateMipmaps = false;
   const maskRT = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
   maskRT.texture.name = "SilhouetteOutline.mask";
-  /** Ping-pong pair: outline i (not the last) composites into accumRTs[i % 2], outline i+1 reads it. */
-  const accumRTs = [0, 1].map((index) => {
+  // WebGL 마스크와 같이 최근접 샘플: 선형 필터는 실루엣이 블록처럼 번지고 가장자리가 어긋난다.
+  maskRT.texture.minFilter = NearestFilter;
+  maskRT.texture.magFilter = NearestFilter;
+  maskRT.texture.generateMipmaps = false;
+  /** Ping-pong pair for glow / core add buffers (separate so the display pass can clamp them differently). */
+  function makeAccum(name: string) {
     const target = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
-    target.texture.name = `SilhouetteOutline.accum${index}`;
+    target.texture.name = name;
+    target.texture.minFilter = NearestFilter;
+    target.texture.magFilter = NearestFilter;
+    target.texture.generateMipmaps = false;
     return target;
-  });
+  }
+  const glowAccumRTs = [0, 1].map((index) => makeAccum(`SilhouetteOutline.glow${index}`));
+  const coreAccumRTs = [0, 1].map((index) => makeAccum(`SilhouetteOutline.core${index}`));
+  const accumRTs = [...glowAccumRTs, ...coreAccumRTs];
 
   const depthTex = texture(sceneRT.depthTexture);
   const maskTex = texture(maskRT.texture);
+  const sceneColorTex = texture(sceneRT.texture);
+  const displayGlowTex = texture(glowAccumRTs[0].texture);
+  const displayCoreTex = texture(coreAccumRTs[0].texture);
+  let lastGlowTexture: Texture = glowAccumRTs[0].texture;
+  let lastCoreTexture: Texture = coreAccumRTs[0].texture;
+  let outlinePending = false;
   const near = uniform(0.1);
   const far = uniform(1000);
   const isPerspective = uniform(1);
@@ -144,7 +174,7 @@ export function createWebGPUOutline(opts: {
       for (let d = 0; d < 12; d++) {
         const a = (Math.PI * 2 * (d + stagger)) / 12;
         const off = vec2(Math.cos(a), Math.sin(a)).mul(radius.mul(t)).mul(texelSize);
-        acc.assign(acc.add(maskTex.sample(uvNode.add(off)).r.mul(w)));
+        acc.assign(acc.add(maskTex.sample(clamp(uvNode.add(off), 0, 1)).r.mul(w)));
         total += w;
       }
     }
@@ -152,44 +182,87 @@ export function createWebGPUOutline(opts: {
   };
 
   /**
-   * One composite material per source texture, each with its own fixed texture node. Re-pointing a single
-   * shared texture node between draws (sceneRT for the first outline, the accumulation target for the next)
-   * left the canvas composite sampling a stale texture whenever two outlines were active (selection + linked
-   * partners): the 3D view froze while selected and only the overlays drawn on top kept changing.
+   * Outline-only accumulation of one contribution (glow or core). Two targets let the display
+   * pass soft-clamp them differently, matching WebGL.
    */
-  function createComposite(source: Texture, name: string) {
-  const sceneTex = texture(source);
-  const compositeMaterial = new NodeMaterial();
-  compositeMaterial.name = name;
-  compositeMaterial.fragmentNode = Fn(() => {
-    const uvNode = uv();
-    const sceneColor = sceneTex.sample(uvNode);
-    const body = maskTex.sample(uvNode).r;
-    const glow = smoothstep(0, 1, clamp(halo(uvNode, glowWidth, 2.5).mul(2.2), 0, 1)).mul(float(1).sub(body));
-    // Core line from smooth disc coverage instead of a binary dilation: anti-aliased edge, no stair-steps.
-    const core = smoothstep(0, 0.3, halo(uvNode, coreWidth.mul(1.4), 0.4)).mul(float(1).sub(body));
-    const add = vec3(glowColor)
-      .mul(glow)
-      .mul(glowOpacity)
-      .add(vec3(coreColor).mul(core));
-    // Keep outline coverage in the alpha so the glow stays visible over grid gaps (scene.a == 0).
-    const coverage = max(glow, core);
-    return vec4(sceneColor.rgb.add(add), max(sceneColor.a, coverage));
-  })();
-  compositeMaterial.depthTest = false;
-  compositeMaterial.depthWrite = false;
-  compositeMaterial.toneMapped = false;
-  compositeMaterial.fog = false;
-  compositeMaterial.blending = NoBlending;
-  return compositeMaterial;
+  function createOutlineAccum(source: Texture | null, name: string, kind: "glow" | "core") {
+    const prevTex = source ? texture(source) : null;
+    const material = new NodeMaterial();
+    material.name = name;
+    material.fragmentNode = Fn(() => {
+      const uvNode = uv();
+      const body = maskTex.sample(clamp(uvNode, 0, 1)).r;
+      let add;
+      let coverage;
+      if (kind === "glow") {
+        const glow = smoothstep(0, 1, clamp(halo(uvNode, glowWidth, OUTLINE_GLOW_SHARP).mul(OUTLINE_GLOW_GAIN), 0, 1)).mul(float(1).sub(body));
+        add = vec3(glowColor).mul(glow).mul(glowOpacity);
+        coverage = glow;
+      } else {
+        // Core line from smooth disc coverage instead of a binary dilation: anti-aliased edge, no stair-steps.
+        const core = smoothstep(0, 0.3, halo(uvNode, coreWidth.mul(1.4), 0.4)).mul(float(1).sub(body));
+        add = vec3(coreColor).mul(core);
+        coverage = core;
+      }
+      if (prevTex) {
+        const prev = prevTex.sample(uvNode);
+        return vec4(add.add(prev.rgb), max(coverage, prev.a));
+      }
+      return vec4(add, coverage);
+    })();
+    material.depthTest = false;
+    material.depthWrite = false;
+    material.toneMapped = false;
+    material.fog = false;
+    material.blending = NoBlending;
+    return material;
   }
 
-  const compositeFromScene = createComposite(sceneRT.texture, "SilhouetteOutline.composite");
-  const compositeFromAccum = accumRTs.map((target, index) => createComposite(target.texture, `SilhouetteOutline.composite.accum${index}`));
-  const compositeMaterials = [compositeFromScene, ...compositeFromAccum];
+  const glowFromClear = createOutlineAccum(null, "SilhouetteOutline.glow", "glow");
+  const glowFromAccum = glowAccumRTs.map((target, index) => createOutlineAccum(target.texture, `SilhouetteOutline.glow.from${index}`, "glow"));
+  const coreFromClear = createOutlineAccum(null, "SilhouetteOutline.core", "core");
+  const coreFromAccum = coreAccumRTs.map((target, index) => createOutlineAccum(target.texture, `SilhouetteOutline.core.from${index}`, "core"));
+  const outlineFromClear = glowFromClear;
+  const outlineFromAccum = [...glowFromAccum, coreFromClear, ...coreFromAccum];
 
-  const quad = new QuadMesh(compositeFromScene);
+  const presentMaterial = new NodeMaterial();
+  presentMaterial.name = "SilhouetteOutline.present";
+  presentMaterial.fragmentNode = Fn(() => sceneColorTex.sample(uv()))();
+  presentMaterial.depthTest = false;
+  presentMaterial.depthWrite = false;
+  presentMaterial.toneMapped = false;
+  presentMaterial.fog = false;
+  presentMaterial.blending = NoBlending;
 
+  const displayMaterial = new NodeMaterial();
+  displayMaterial.name = "SilhouetteOutline.display";
+  displayMaterial.fragmentNode = Fn(() => {
+    const uvNode = uv();
+    const sceneColor = sceneColorTex.sample(uvNode);
+    const glowSample = displayGlowTex.sample(uvNode);
+    const coreSample = displayCoreTex.sample(uvNode);
+    const mapped = agxToneMapping(sceneColor.rgb, toneMappingExposure) as unknown as typeof sceneColor.rgb;
+    const withGlow = mapped.add(glowSample.rgb.mul(float(1).sub(mapped.mul(float(OUTLINE_ADD_CLAMP)))));
+    const result = withGlow.add(coreSample.rgb.mul(float(1).sub(withGlow.mul(float(OUTLINE_CORE_ADD_CLAMP)))));
+    const encoded = sRGBTransferOETF(result) as unknown as typeof mapped;
+    return vec4(encoded, clamp(max(glowSample.a, coreSample.a).mul(20), 0, 1));
+  })();
+  displayMaterial.depthTest = false;
+  displayMaterial.depthWrite = false;
+  displayMaterial.toneMapped = false;
+  displayMaterial.fog = false;
+  displayMaterial.transparent = true;
+  displayMaterial.blending = NormalBlending;
+
+  const compositeMaterials = [outlineFromClear, ...outlineFromAccum, presentMaterial, displayMaterial];
+
+  const quad = new QuadMesh(presentMaterial);
+
+  /**
+   * sceneRT must stay at samples=0. Matching the canvas MSAA count made the resolved depth disagree
+   * with the non-MSAA mask pass, so every shelf/beam inside the silhouette became a false edge
+   * (streaky lines, faint overlays). WebGL's outline depth is similarly single-sampled.
+   */
   function setSize(nextWidth: number, nextHeight: number) {
     if (nextWidth === width && nextHeight === height) return;
     width = nextWidth;
@@ -304,21 +377,25 @@ export function createWebGPUOutline(opts: {
       }
       if (scene) addSignatures(scene);
       const jobs: Promise<unknown>[] = [compileFor(compiler, maskRT, maskWarmScene, camera)];
-      // Composites: into an accumulation target (several outlines at once; same context as maskRT) and onto
-      // the canvas with the renderer's own tone mapping, as render() does for the last outline.
+      // Accumulators go into an offscreen target; present goes to the canvas (AgX blit); display is
+      // compiled to the canvas context as well (the live path uses _renderScene(..., false)).
       const previousMaterial = quad.material;
       try {
-        for (const material of compositeMaterials) {
+        for (const material of [outlineFromClear, ...outlineFromAccum]) {
           quad.material = material;
           jobs.push(compileFor(compiler, accumRTs[0], quad, quad.camera));
-          jobs.push(compileFor(compiler, null, quad, quad.camera));
         }
+        quad.material = presentMaterial;
+        jobs.push(compileFor(compiler, null, quad, quad.camera));
+        quad.material = displayMaterial;
+        jobs.push(compileFor(compiler, null, quad, quad.camera));
       } finally {
         quad.material = previousMaterial;
       }
       await Promise.all(jobs);
     },
     render(renderer: AnyRenderer, scene: Scene, camera: Camera) {
+      outlinePending = false;
       renderer.getDrawingBufferSize(drawing);
       setSize(Math.max(1, Math.floor(drawing.x)), Math.max(1, Math.floor(drawing.y)));
 
@@ -344,7 +421,6 @@ export function createWebGPUOutline(opts: {
       texelSize.value.set(1 / width, 1 / height);
       glowOpacity.value = OUTLINE_GLOW_OPACITY;
 
-      let source = compositeFromScene;
       try {
       for (let i = 0; i < list.length; i++) {
         const outline = list[i];
@@ -357,22 +433,57 @@ export function createWebGPUOutline(opts: {
 
         glowColor.value.set(outline.glow.r, outline.glow.g, outline.glow.b);
         coreColor.value.set(outline.core.r, outline.core.g, outline.core.b);
-        const last = i === list.length - 1;
-        renderer.setRenderTarget(last ? previousTarget : accumRTs[i % 2]);
+        lastGlowTexture = glowAccumRTs[i % 2].texture;
+        lastCoreTexture = coreAccumRTs[i % 2].texture;
         renderer.autoClear = true;
-        // The canvas composite must use the renderer's tone mapping so it goes through the same output
-        // framebuffer as every later canvas pass. With NoToneMapping it was written straight to the canvas,
-        // and the next pass (view-cube gizmo, autoClear off) loaded the output framebuffer, which still held the
-        // last frame before selection, and copied it over the canvas: frozen 3D view + ghosted gizmo copies.
-        renderer.toneMapping = last ? previousToneMapping : NoToneMapping;
-        quad.material = source;
+        renderer.toneMapping = NoToneMapping;
+        renderer.setRenderTarget(glowAccumRTs[i % 2]);
+        quad.material = i === 0 ? glowFromClear : glowFromAccum[(i - 1) % 2];
         quad.render(renderer as never);
-        source = compositeFromAccum[i % 2];
+        renderer.setRenderTarget(coreAccumRTs[i % 2]);
+        quad.material = i === 0 ? coreFromClear : coreFromAccum[(i - 1) % 2];
+        quad.render(renderer as never);
       }
+
+      // Scene only, through the output framebuffer (AgX + sRGB). Outline is added later in display space
+      // so AgX does not mute it, and so the corner gizmo blit (which recopies this framebuffer) stays in sync.
+      renderer.setRenderTarget(previousTarget);
+      renderer.autoClear = true;
+      renderer.toneMapping = previousToneMapping;
+      quad.material = presentMaterial;
+      quad.render(renderer as never);
+      outlinePending = list.length > 0;
       } finally {
         // Always hand the renderer back as found: a throw mid-pass would otherwise leave an offscreen
         // target bound and every later frame would draw off-screen (frozen canvas).
         renderer.setClearColor(clearColor, previousAlpha);
+        renderer.autoClear = previousAutoClear;
+        renderer.toneMapping = previousToneMapping;
+        if (renderer.getRenderTarget() !== previousTarget) renderer.setRenderTarget(previousTarget);
+      }
+    },
+    /**
+     * Add the outline on the canvas in display space (after the corner gizmo blit, before overlay helpers).
+     * `_renderScene(..., false)` skips a second AgX/sRGB blit so the gizmo is not overwritten and the line
+     * is not muted. Coverage is used as alpha so interior pixels (and the gizmo) stay as they are.
+     */
+    composite(renderer: AnyRenderer) {
+      if (!outlinePending || !renderer._renderScene) {
+        outlinePending = false;
+        return;
+      }
+      outlinePending = false;
+      const previousTarget = renderer.getRenderTarget();
+      const previousAutoClear = renderer.autoClear;
+      const previousToneMapping = renderer.toneMapping;
+      try {
+        displayGlowTex.value = lastGlowTexture;
+        displayCoreTex.value = lastCoreTexture;
+        renderer.setRenderTarget(null);
+        renderer.autoClear = false;
+        quad.material = displayMaterial;
+        renderer._renderScene(quad, quad.camera, false);
+      } finally {
         renderer.autoClear = previousAutoClear;
         renderer.toneMapping = previousToneMapping;
         if (renderer.getRenderTarget() !== previousTarget) renderer.setRenderTarget(previousTarget);

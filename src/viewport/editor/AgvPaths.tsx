@@ -21,12 +21,12 @@ function PathLine({ points, active }: { points: readonly { x: number; z: number 
   return (
     <group>
       <lineSegments geometry={geometry} renderOrder={4}>
-        <lineBasicMaterial color={AGV_PATH_COLOR} transparent opacity={active ? 1 : 0.7} depthTest={false} />
+        <lineBasicMaterial color={AGV_PATH_COLOR} transparent opacity={active ? 1 : 0.7} depthTest={false} toneMapped={false} fog={false} />
       </lineSegments>
       {points.map((p, i) => (
         <mesh key={i} position={[p.x, Y, p.z]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
           <ringGeometry args={i === 0 ? [0.22, 0.32, 24] : [0.12, 0.2, 24]} />
-          <meshBasicMaterial color={AGV_PATH_COLOR} transparent opacity={active ? 0.95 : 0.7} depthWrite={false} depthTest={false} />
+          <meshBasicMaterial color={AGV_PATH_COLOR} transparent opacity={active ? 0.95 : 0.7} depthWrite={false} depthTest={false} toneMapped={false} fog={false} />
         </mesh>
       ))}
     </group>
@@ -59,12 +59,12 @@ function PathPreview({ from }: { from: { x: number; z: number } | null }) {
   return (
     <group>
       <lineSegments geometry={geometry} renderOrder={4} frustumCulled={false}>
-        <lineBasicMaterial color={AGV_PATH_COLOR} transparent opacity={0.5} depthTest={false} />
+        <lineBasicMaterial color={AGV_PATH_COLOR} transparent opacity={0.5} depthTest={false} toneMapped={false} fog={false} />
       </lineSegments>
       <group ref={cursor} visible={false}>
         <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
           <ringGeometry args={[0.12, 0.2, 24]} />
-          <meshBasicMaterial color={AGV_PATH_COLOR} transparent opacity={0.6} depthWrite={false} depthTest={false} />
+          <meshBasicMaterial color={AGV_PATH_COLOR} transparent opacity={0.6} depthWrite={false} depthTest={false} toneMapped={false} fog={false} />
         </mesh>
       </group>
     </group>
@@ -113,7 +113,7 @@ export default function AgvPaths() {
           {/* Large invisible plane above equipment so clicks add waypoints instead of selecting objects. */}
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.2, 0]} onPointerDown={add} renderOrder={20}>
             <planeGeometry args={[2000, 2000]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} depthTest={false} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} depthTest={false} toneMapped={false} fog={false} />
           </mesh>
         </>
       )}

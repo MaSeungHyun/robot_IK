@@ -159,8 +159,8 @@ export default function AssetRail() {
                 <SideTooltip label="Scene 전체 지우기" />
               </button>
             }
-            title="Scene을 전부 지울까요?"
-            description={`설비 ${objectCount}개와 연결, 바닥·벽, 소품이 모두 삭제됩니다. 실행 취소(Ctrl+Z)로 되돌릴 수 있습니다.`}
+            title="Scene을 삭제하시겠습니까?"
+            description={`설비 ${objectCount}개와 연결, 바닥·벽, 소품이 모두 삭제됩니다.\n 실행 취소(Ctrl+Z)로 되돌릴 수 있습니다.`}
             confirmLabel="전체 지우기"
             danger
             onConfirm={clearScene}

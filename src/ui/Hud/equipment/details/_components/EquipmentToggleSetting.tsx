@@ -3,6 +3,7 @@ import { useSceneStore } from "@/stores/useSceneStore";
 import { useShallow } from "zustand/react/shallow";
 import { ApplyAllButton } from "@/ui/Hud/object/BulkField";
 import type { EquipmentSettings } from "@/types/layout";
+import Checkbox from "@/components/Checkbox";
 import InfoTip from "@/components/InfoTip";
 import { TOGGLE_INFO } from "@/ui/Hud/equipment/details/_components/settingInfo";
 
@@ -29,16 +30,14 @@ export default function EquipmentToggleSetting({ id, field, label, fallback = fa
   return (
     <div className="mt-2 flex items-center justify-between gap-2">
       <label className="flex items-center gap-2 text-xs text-text-secondary">
-        <input
-          type="checkbox"
+        <Checkbox
+          label={label}
           checked={value}
-          ref={(el) => { if (el) el.indeterminate = mixed; }}
-          onChange={(event) => {
-            const checked = event.currentTarget.checked;
-            applyToIds(ids, () => ({ [field]: checked }));
-          }}
+          indeterminate={mixed}
+          onCheckedChange={(checked) => applyToIds(ids, () => ({ [field]: checked }))}
         />
-        {label}{mixed && " (혼합)"}<InfoTip text={info ?? TOGGLE_INFO[field] ?? label} label={`${label} 설명`} />
+        {label}{mixed && " (혼합)"}
+        <InfoTip text={info ?? TOGGLE_INFO[field] ?? label} label={`${label} 설명`} />
       </label>
       <ApplyAllButton kind={kind} patch={() => ({ [field]: value })} />
     </div>

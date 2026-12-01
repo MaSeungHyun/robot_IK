@@ -9,6 +9,7 @@ import { AXIS_COLOR } from "@/viewport/editor/axisColors";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { editableGroups, lastPointer } from "@/viewport/editor/editableRegistry";
 import { useLivePoseStore } from "@/stores/useLivePoseStore";
+import { assignOverlayLayer } from "@/viewport/overlayLayer";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
 import { isImeKey, isTypingInField } from "@/lib/keyboard";
 
@@ -41,6 +42,7 @@ function AxisGuide({ axis, x, z }: { axis: Exclude<ModalAxis, null>; x: number; 
     object.raycast = () => {};
     object.frustumCulled = false;
     object.renderOrder = 10;
+    assignOverlayLayer(object);
     return object;
   }, [axis, x, z]);
   useEffect(() => () => { line.geometry.dispose(); (line.material as LineBasicMaterial).dispose(); }, [line]);

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { onAppWindowCloseRequested } from "@/lib/appWindow";
+import { onAppWindowCloseRequested, readPendingProjectPath } from "@/lib/appWindow";
+import { isElectronEditorWindow } from "@/lib/isElectron";
 import { useCompanyStore } from "@/stores/useCompanyStore";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSceneStore } from "@/stores/useSceneStore";
@@ -13,7 +14,17 @@ export function useProjectSession() {
   const browsing = useProjectStore((state) => state.browsing);
 
   useEffect(() => {
-    if (available && companyId) void bootstrap();
+    if (!available || !companyId) return;
+    let cancelled = false;
+    void (async () => {
+      await bootstrap();
+      if (cancelled || !isElectronEditorWindow()) return;
+      const pending = readPendingProjectPath();
+      if (pending) await useProjectStore.getState().openProject(pending);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [available, companyId, bootstrap]);
 
   useEffect(() => {

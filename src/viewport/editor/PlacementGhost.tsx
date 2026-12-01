@@ -39,12 +39,12 @@ export default function PlacementGhost({ kind }: { kind: EquipmentKind }) {
             transparent
             opacity={0.3}
             depthWrite={false}
-          />
+           toneMapped={false} fog={false} />
         </mesh>
       ) : kind === "door" ? (
         <mesh position={[0, DOOR_CONFIG.height / 2, 0]} raycast={() => { }}>
           <boxGeometry args={[DOOR_CONFIG.width, DOOR_CONFIG.height, 0.1]} />
-          <meshBasicMaterial color="#02dfef" transparent opacity={0.3} depthWrite={false} />
+          <meshBasicMaterial color="#02dfef" transparent opacity={0.3} depthWrite={false}  toneMapped={false} fog={false} />
         </mesh>
       ) : kind === "dock" ? (
         <mesh
@@ -58,7 +58,7 @@ export default function PlacementGhost({ kind }: { kind: EquipmentKind }) {
             transparent
             opacity={0.35}
             depthWrite={false}
-          />
+           toneMapped={false} fog={false} />
         </mesh>
       ) : procedural ? (
         <ProceduralGhost kind={procedural} />
@@ -76,7 +76,7 @@ export default function PlacementGhost({ kind }: { kind: EquipmentKind }) {
           transparent
           opacity={0.8}
           depthWrite={false}
-        />
+         toneMapped={false} fog={false} />
       </mesh>
     </group>
   );

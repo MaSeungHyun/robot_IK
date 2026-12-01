@@ -25,6 +25,8 @@ export type ArrayGroupPatch = Partial<Omit<ArrayGroupParams, "relative" | "const
   enabled?: boolean;
   relative?: Partial<ArrayOffsetVec>;
   constant?: Partial<ArrayOffsetVec>;
+  /** 빈 슬롯 인덱스. 지정하면 기존 skipped 를 덮어쓴다. */
+  skipped?: number[];
 };
 export type ArrayGroupParams = {
   count: number;
@@ -420,8 +422,9 @@ export function planArray(
     const removeIds = members.filter((entry) => entry.object.id !== origin.id).map((entry) => entry.object.id);
     if (!attached && !removeIds.length && params.count < 2) return null;
     const disabling = !enabled;
-    // Drop the modifier only when count is actually set to 1, not when toggling enabled.
-    const removing = enabled && params.count < 2 && patch.enabled === undefined;
+    // Drop the modifier only when count is explicitly set to 1 (remove / count field),
+    // not when editing offsets or toggling enabled while count is still 1.
+    const removing = enabled && patch.count !== undefined && params.count < 2;
     const preservedSkipped = disabling
       ? skippedSlots(attached?.skipped ?? (isLegacyArrayGroup(legacyGroup) ? legacyGroup.skipped : undefined), params.count)
       : [];
@@ -442,7 +445,10 @@ export function planArray(
       keepModifier: !removing,
     };
   }
-  const skipped = skippedSlots(attached?.skipped ?? (isLegacyArrayGroup(legacyGroup) ? legacyGroup.skipped : undefined), params.count);
+  const skipped = skippedSlots(
+    patch.skipped ?? attached?.skipped ?? (isLegacyArrayGroup(legacyGroup) ? legacyGroup.skipped : undefined),
+    params.count,
+  );
   const indices = desiredIndices(params.count, skipped);
   const byIndex = new Map(members.map((entry) => [entry.group.index, entry.object]));
   if (!byIndex.has(0)) byIndex.set(0, origin);

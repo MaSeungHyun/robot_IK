@@ -84,6 +84,7 @@ export default function Viewport() {
               useSceneStore.getState().select(null);
           }}
         >
+          
           <Environment ambientRef={ambientLight} />
           <EditorOverlays />
           <ViewportCamera />

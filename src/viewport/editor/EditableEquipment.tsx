@@ -1,5 +1,6 @@
 import { TransformControls } from "@react-three/drei";
 import { useEffect, useRef, useState } from "react";
+import { useTransformControlsOverlay } from "@/viewport/useOverlayHelper";
 import { useFrame } from "@react-three/fiber";
 import type { TransformControls as TransformControlsImpl } from "three-stdlib";
 import type { Group } from "three";
@@ -55,6 +56,7 @@ export default function EditableEquipment({
   const cancelled = useRef(false);
   const rotateReadout = useRotateReadout();
   const gizmoShown = !!object && active && !modal && !linking && tool !== "select";
+  useTransformControlsOverlay(gizmo);
   // Esc during a gizmo drag: put the object back and end the drag (dragging=false re-enables
   // the orbit controls through drei's dragging-changed listener).
   useEffect(() => {

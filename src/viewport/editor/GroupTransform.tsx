@@ -9,6 +9,7 @@ import { useLinkModeStore } from "@/stores/useLinkModeStore";
 import { SIMULATOR_CONFIG } from "@/constants/simulatorLayout";
 import { editableGroups } from "@/viewport/editor/editableRegistry";
 import { useRotateReadout } from "@/viewport/editor/useRotateReadout";
+import { useTransformControlsOverlay } from "@/viewport/useOverlayHelper";
 
 type Pose = { id: string; x: number; z: number; yaw: number };
 
@@ -43,6 +44,7 @@ export default function GroupTransform() {
   const linking = useLinkModeStore((s) => s.active);
   const pivot = useMemo(() => new Group(), []);
   const gizmo = useRef<TransformControlsImpl>(null);
+  useTransformControlsOverlay(gizmo);
   const rotateReadout = useRotateReadout();
   const start = useRef<ReturnType<typeof capture> | null>(null);
   const shown = editing && key.includes("|") && tool !== "select" && !modal && !linking;

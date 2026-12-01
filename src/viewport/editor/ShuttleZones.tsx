@@ -33,14 +33,14 @@ function PlacingPreview({ color, yaw }: { color: string; yaw: number }) {
     <group ref={group} visible={false}>
       <mesh position={[0, 0.3, 0]} renderOrder={3}>
         <boxGeometry args={[1.2, 0.6, 1.2]} />
-        <meshBasicMaterial color={color} transparent opacity={0.35} depthWrite={false} />
+        <meshBasicMaterial color={color} transparent opacity={0.35} depthWrite={false}  toneMapped={false} fog={false} />
       </mesh>
       <lineSegments position={[0, 0.3, 0]} geometry={edges} renderOrder={4}>
-        <lineBasicMaterial color={color} depthTest={false} />
+        <lineBasicMaterial color={color} depthTest={false}  toneMapped={false} fog={false} />
       </lineSegments>
       <mesh position={[0, 0.016, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
         <ringGeometry args={[0.9, 1.0, 4, 1, Math.PI / 4]} />
-        <meshBasicMaterial color={color} transparent opacity={0.95} depthWrite={false} depthTest={false} />
+        <meshBasicMaterial color={color} transparent opacity={0.95} depthWrite={false} depthTest={false}  toneMapped={false} fog={false} />
       </mesh>
     </group>
   );
@@ -92,11 +92,11 @@ export default function ShuttleZones() {
         <group key={z.key} position={[z.x, 0.012, z.z]} rotation={[-Math.PI / 2, 0, 0]}>
           <mesh renderOrder={2}>
             <ringGeometry args={[0.72, 0.8, 48]} />
-            <meshBasicMaterial color={ZONE_COLOR} transparent opacity={z.owner === placingFor ? 0.95 : 0.7} depthWrite={false} />
+            <meshBasicMaterial color={ZONE_COLOR} transparent opacity={z.owner === placingFor ? 0.95 : 0.7} depthWrite={false}  toneMapped={false} fog={false} />
           </mesh>
           <mesh renderOrder={1}>
             <circleGeometry args={[0.72, 48]} />
-            <meshBasicMaterial color={ZONE_COLOR} transparent opacity={0.12} depthWrite={false} />
+            <meshBasicMaterial color={ZONE_COLOR} transparent opacity={0.12} depthWrite={false}  toneMapped={false} fog={false} />
           </mesh>
         </group>
       ))}
@@ -104,12 +104,12 @@ export default function ShuttleZones() {
         <group key={p.key}>
           <mesh position={[p.x, 0.3, p.z]} rotation={[0, p.yaw, 0]} renderOrder={2}>
             <boxGeometry args={[1.2, 0.6, 1.2]} />
-            <meshBasicMaterial color={STOP_ROLE_COLOR[p.role]} transparent opacity={p.owner === placingFor ? 0.55 : 0.38} depthWrite={false} />
+            <meshBasicMaterial color={STOP_ROLE_COLOR[p.role]} transparent opacity={p.owner === placingFor ? 0.55 : 0.38} depthWrite={false}  toneMapped={false} fog={false} />
           </mesh>
           <group position={[p.x, 0.014, p.z]} rotation={[-Math.PI / 2, 0, 0]}>
             <mesh renderOrder={2}>
               <ringGeometry args={[0.9, 1.0, 4, 1, Math.PI / 4]} />
-              <meshBasicMaterial color={STOP_ROLE_COLOR[p.role]} transparent opacity={p.owner === placingFor ? 0.95 : 0.75} depthWrite={false} />
+              <meshBasicMaterial color={STOP_ROLE_COLOR[p.role]} transparent opacity={p.owner === placingFor ? 0.95 : 0.75} depthWrite={false}  toneMapped={false} fog={false} />
             </mesh>
           </group>
         </group>
@@ -136,7 +136,7 @@ export default function ShuttleZones() {
           <PlacingPreview color={previewColor} yaw={objects.find((o) => o.id === placingFor)?.yaw ?? 0} />
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]} onPointerDown={place}>
             <planeGeometry args={[2000, 2000]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false}  toneMapped={false} fog={false} />
           </mesh>
         </>
       )}

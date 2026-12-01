@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { CircleGeometry, DoubleSide, Vector3 } from "three";
 import type { Group, Mesh, Object3D } from "three";
 import { ROTATE_READOUT } from "@/constants/viewport";
+import { useOverlayHelper } from "@/viewport/useOverlayHelper";
 
 const AXIS = new Vector3();
 const TAU = Math.PI * 2;
@@ -19,6 +20,7 @@ const yawOf = (object: Object3D) => {
  */
 export function useRotateReadout() {
   const root = useRef<Group>(null);
+  useOverlayHelper(root);
   const wedge = useRef<Mesh>(null);
   const tag = useRef<Group>(null);
   const label = useRef<HTMLSpanElement>(null);
@@ -72,7 +74,7 @@ export function useRotateReadout() {
         {/* CircleGeometry lies in XY; laid flat, local angle t maps to world (cos t, 0, -sin t) = yaw t. */}
         <mesh ref={wedge} rotation={[-Math.PI / 2, 0, 0]} renderOrder={5} raycast={() => null}>
           <circleGeometry args={[ROTATE_READOUT.radius, ROTATE_READOUT.segments, 0, 1e-4]} />
-          <meshBasicMaterial color={ROTATE_READOUT.color} transparent opacity={0.3} side={DoubleSide} depthWrite={false} toneMapped={false} />
+          <meshBasicMaterial color={ROTATE_READOUT.color} transparent opacity={0.3} side={DoubleSide} depthWrite={false} toneMapped={false} fog={false} />
         </mesh>
         <group ref={tag}>
           <Html center style={{ pointerEvents: "none" }}>

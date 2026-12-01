@@ -9,6 +9,7 @@ const SPEED_OPTIONS = PLAYBACK_SPEEDS.map((speed) => ({
   value: String(speed),
   label: `${speed.toFixed(2)}x`,
 }));
+
 /** Achieved-speed readout refresh (ms): ~4 Hz, never per frame. */
 const ACHIEVED_POLL_MS = 250;
 

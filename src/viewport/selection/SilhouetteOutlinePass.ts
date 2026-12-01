@@ -33,8 +33,12 @@ import { compileInBatches } from "@/lib/three/compileInBatches";
 import { isWebGPURenderer } from "@/viewport/renderer/createRenderer";
 import { trackGpuJob } from "@/lib/three/rendererLifecycle";
 import {
+  OUTLINE_ADD_CLAMP,
+  OUTLINE_CORE_ADD_CLAMP,
   OUTLINE_CORE_WIDTH_PX,
+  OUTLINE_GLOW_GAIN,
   OUTLINE_GLOW_OPACITY,
+  OUTLINE_GLOW_SHARP,
   OUTLINE_GLOW_WIDTH_PX,
   hasActiveOutlines,
   registeredOutlines,
@@ -148,15 +152,19 @@ float haloAverage(vec2 uv, float radius, float sharp) {
 void main() {
   vec4 scene = texture2D(tScene, vUv);
   float body = sampleMask(vUv);
-  float halo = smoothstep(0.0, 1.0, clamp(haloAverage(vUv, glowWidth, 2.5) * 2.2, 0.0, 1.0));
+  float halo = smoothstep(0.0, 1.0, clamp(haloAverage(vUv, glowWidth, ${OUTLINE_GLOW_SHARP.toFixed(2)}) * ${OUTLINE_GLOW_GAIN.toFixed(2)}, 0.0, 1.0));
   float glow = halo * (1.0 - body);
   // Core line from smooth disc coverage instead of a binary dilation: anti-aliased edge, no stair-steps.
   float core = smoothstep(0.0, 0.3, haloAverage(vUv, coreWidth * 1.4, 0.4)) * (1.0 - body);
-  vec3 add = glowColor * glow * glowOpacity + coreColor * core;
+  // Soft-clamped add after AgX: glow stays saturated blue, core can stay a bright light-cyan.
   // Keep outline coverage in the alpha so the glow is visible over a transparent
   // clear / grid-gap (scene.a == 0). Otherwise only grid-line pixels show spikes.
   float coverage = max(glow, core);
-  gl_FragColor = vec4(scene.rgb + add, max(scene.a, coverage));
+  vec3 glowAdd = glowColor * glow * glowOpacity;
+  vec3 coreAdd = coreColor * core;
+  vec3 result = scene.rgb + glowAdd * (1.0 - scene.rgb * ${OUTLINE_ADD_CLAMP.toFixed(2)});
+  result = result + coreAdd * (1.0 - result * ${OUTLINE_CORE_ADD_CLAMP.toFixed(2)});
+  gl_FragColor = vec4(result, max(scene.a, coverage));
 }
 `;
 
@@ -372,6 +380,7 @@ export class SilhouetteOutlinePass extends Pass {
 
 type GpuApi = {
   render(renderer: AnyRenderer, scene: Scene, camera: Camera): void;
+  composite(renderer: AnyRenderer): void;
   materials(): Material[];
   warm(renderer: AnyRenderer, camera: Camera, root: Object3D | null, scene: Object3D | null): Promise<void>;
 };
@@ -561,4 +570,9 @@ export function renderWebGPUOutlines(renderer: AnyRenderer, scene: Scene, camera
     renderer.setRenderTarget(null);
     renderer.render(scene, camera);
   }
+}
+
+/** Display-space outline add, after the corner gizmo blit and before overlay helpers. */
+export function compositeWebGPUOutline(renderer: AnyRenderer) {
+  gpu?.composite(renderer);
 }

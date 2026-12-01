@@ -1,16 +1,13 @@
 import DetailRows from "@/ui/Hud/equipment/details/_components/DetailRows";
 import Badge from "@/components/Badge";
-import Checkbox from "@/components/Checkbox";
-import InfoTip from "@/components/InfoTip";
 import EquipmentDetailLayout from "@/ui/Hud/equipment/details/_components/EquipmentDetailLayout";
 import DetailSection from "@/ui/Hud/equipment/details/_components/DetailSection";
 import EquipmentChoiceSetting from "@/ui/Hud/equipment/details/_components/EquipmentChoiceSetting";
 import EquipmentNumberSetting from "@/ui/Hud/equipment/details/_components/EquipmentNumberSetting";
 import EquipmentTextSetting from "@/ui/Hud/equipment/details/_components/EquipmentTextSetting";
+import EquipmentToggleSetting from "@/ui/Hud/equipment/details/_components/EquipmentToggleSetting";
 import EquipmentEnabledSetting from "@/ui/Hud/equipment/details/_components/EquipmentEnabledSetting";
-import { TOGGLE_INFO } from "@/ui/Hud/equipment/details/_components/settingInfo";
 import type { EquipmentDetailProps } from "@/ui/Hud/equipment/details/types";
-import { applyToIds, bulkTargets } from "@/stores/actions/applyEquipmentSettings";
 import { isLineSignEnabled } from "@/domain/layout/lineLabel";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { slotsOf } from "@/domain/rack/rackLayout";
@@ -56,18 +53,12 @@ export default function RackDetails({ object }: EquipmentDetailProps) {
             <EquipmentNumberSetting id={object.id} field="asrsBays" label="칸 수" min={ASRS_DEFAULTS.limits.bays[0]} max={ASRS_DEFAULTS.limits.bays[1]} integer />
             <EquipmentNumberSetting id={object.id} field="asrsLevels" label="단 수" min={ASRS_DEFAULTS.limits.levels[0]} max={ASRS_DEFAULTS.limits.levels[1]} integer />
             <EquipmentNumberSetting id={object.id} field="asrsDepth" label="깊이" min={1} max={4} integer />
-            <label className="mt-2 flex items-center gap-2 text-xs text-text-secondary">
-              <Checkbox
-                label="라인 표시"
-                checked={showLineSign}
-                onCheckedChange={(checked) => {
-                  const ids = bulkTargets(useSceneStore.getState(), object.id);
-                  applyToIds(ids, () => ({ showLineSign: checked }));
-                }}
-              />
-              라인 표시
-              <InfoTip text={TOGGLE_INFO.showLineSign} label="라인 표시 설명" />
-            </label>
+            <EquipmentToggleSetting
+              id={object.id}
+              field="showLineSign"
+              label="라인 표시"
+              fallback={!!rackSettings?.lineLabel?.trim()}
+            />
             {showLineSign && (
               <EquipmentTextSetting id={object.id} field="lineLabel" label="라인 라벨" placeholder="A" />
             )}

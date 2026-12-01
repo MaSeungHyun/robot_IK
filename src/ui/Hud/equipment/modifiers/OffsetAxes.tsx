@@ -1,13 +1,11 @@
 import NumberField from "@/components/NumberField";
 import type { ArrayOffsetVec } from "@/types/layout";
-import SettingRow from "@/ui/Hud/equipment/details/_components/SettingRow";
 import { DETAIL_INPUT_CLASS_NAME } from "@/ui/Hud/equipment/details/styles";
 
 const AXES = ["x", "y", "z"] as const;
 
-/** 배열 모디파이어의 상대/상수 오프셋 XYZ 입력. */
+/** 배열 모디파이어의 상대/상수 오프셋 XYZ — 한 줄 조밀 입력. */
 export default function OffsetAxes({
-  label,
   values,
   unit,
   min,
@@ -15,7 +13,6 @@ export default function OffsetAxes({
   disabled,
   onCommit,
 }: {
-  label: string;
   values: ArrayOffsetVec;
   unit?: string;
   min: number;
@@ -24,23 +21,23 @@ export default function OffsetAxes({
   onCommit: (patch: Partial<ArrayOffsetVec>) => void;
 }) {
   return (
-    <>
+    <div className="mb-1 grid grid-cols-3 gap-1 pl-4">
       {AXES.map((axis) => (
-        <SettingRow key={label + axis}>
-          <NumberField
-            label={label + " " + axis.toUpperCase()}
-            value={values[axis]}
-            unit={unit}
-            min={min}
-            max={max}
-            decimals={2}
-            disabled={disabled}
-            className="min-w-0 flex-1"
-            inputClassName={DETAIL_INPUT_CLASS_NAME}
-            onCommit={(value) => onCommit({ [axis]: value })}
-          />
-        </SettingRow>
+        <NumberField
+          key={axis}
+          dense
+          label={axis.toUpperCase()}
+          value={values[axis]}
+          unit={unit}
+          min={min}
+          max={max}
+          decimals={2}
+          disabled={disabled}
+          className="min-w-0"
+          inputClassName={DETAIL_INPUT_CLASS_NAME}
+          onCommit={(value) => onCommit({ [axis]: value })}
+        />
       ))}
-    </>
+    </div>
   );
 }
