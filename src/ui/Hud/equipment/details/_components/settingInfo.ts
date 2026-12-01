@@ -22,7 +22,7 @@ export const CHOICE_INFO: Record<string, string> = {
 };
 
 export const TEXT_INFO: Record<string, string> = {
-  lineLabel: "AS/RS 랙 길이 방향 양 끝면(짧은 면, 뚜껑 상단에서 아래로 붙는 간판)에 표시되는 라인 이름입니다. 예: A, A라인. 비우면 A(배열 그룹이면 A, B, C…)가 기본으로 나옵니다.",
+  lineLabel: "AS/RS 랙 길이 방향 양 끝면(짧은 면, 끝면 전체 너비의 세로형 간판)에 표시되는 라인 이름입니다. 간판 상단은 뚜껑보다 약간 아래입니다. 예: A, A라인. 비우면 A(배열 그룹이면 A, B, C…)가 기본으로 나옵니다.",
 };
 
 export const NUMBER_INFO: Record<string, string> = {
@@ -37,6 +37,8 @@ export const NUMBER_INFO: Record<string, string> = {
   stackCapacity: "적치장에 쌓을 수 있는 빈 팔레트 수입니다. 넘치는 팔레트는 반출됩니다.",
   deckFeedInterval: "AMR 자가 하역 시 상단 롤러가 박스를 하나씩 내보내는 간격입니다.",
   defectRate: "스캐너가 불량(NG)으로 판정할 확률입니다. 정상/불량 라인 분기 시험에 사용합니다. 시드 기반이라 재생 배속과 무관합니다.",
+  craneRailLength: "스태커 크레인이 통로를 따라 주행하는 레일 길이입니다. 레일 시각 길이와 주행 가능 범위가 함께 바뀝니다.",
+  craneMastHeight: "캐리지가 올라갈 수 있는 마스트 높이입니다. 플레이스홀더 기둥 높이와 승강 상한이 함께 바뀝니다.",
 };
 
 /** Scanner-only meaning of autoSpawn (default off). */
@@ -50,5 +52,5 @@ export const TOGGLE_INFO: Record<string, string> = {
   autoSpawn: "켜면 투입 간격마다 박스/팔레트가 자동 생성됩니다. 끄면 수동 배치한 것만 흐릅니다.",
   selfUnload: "켜면 로봇 없이 AMR 상단 롤러가 스캐너로 이어진 컨베이어에 박스를 직접 내보냅니다. 하역 로봇이 없을 때 사용합니다.",
   enabled: "끄면 이 장비는 시뮬레이션에서 제외됩니다. 장비를 빼 보고 병목/대체 경로를 확인할 때 사용합니다.",
-  showLineSign: "켜면 랙 길이 방향 양 끝의 짧은 면에, 뚜껑 상단과 맞추고 아래로 내려오는 간판이 끝면 너비로 붙습니다. 라인 라벨을 바깥쪽에서 읽을 수 있습니다.",
+  showLineSign: "켜면 랙 길이 방향 양 끝의 짧은 면에, 끝면 전체 너비의 세로형 간판이 붙습니다. 상단은 뚜껑보다 조금 아래이고, 라인 라벨을 바깥쪽에서 읽을 수 있습니다.",
 };

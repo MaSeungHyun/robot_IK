@@ -55,8 +55,8 @@ export const transferForkliftUrl: string | undefined = railTransferFiles["/src/a
 // 스태커 크레인 · AS/RS 랙 · 크레인 컨베이어: 모델이 아직 없다 (선택 자산). 파일이 없으면 undefined → 절차적 플레이스홀더로 표시.
 // 규약(노드 이름·축·단위): docs/stacker-crane-design.md 9.2. 파일을 넣고 scripts/gen-model-points.mjs 를 다시 실행한다.
 const craneFiles = import.meta.glob<string>(["/src/assets/models/StackerCrane.glb", "/src/assets/models/Rack_AS.glb", "/src/assets/models/CraneConveyor.glb"], { query: "?url", import: "default", eager: true });
-/** StackerCrane.glb; undefined when missing (placeholder crane). */
-export const craneUrl: string | undefined = craneFiles["/src/assets/models/StackerCrane.glb"] ?? demoUrl("StackerCrane.glb");
+/** StackerCrane.glb (정식 자산만). 없으면 설정의 레일 길이·마스트 높이로 절차적 플레이스홀더를 쓴다 (데모 GLB 고정 길이에 묶이지 않음). */
+export const craneUrl: string | undefined = craneFiles["/src/assets/models/StackerCrane.glb"];
 /** Rack_AS.glb (AS/RS rack); undefined when missing (placeholder rack from settings). */
 export const asrsRackUrl: string | undefined = craneFiles["/src/assets/models/Rack_AS.glb"];
 /** CraneConveyor.glb (crane infeed/outfeed belt); undefined when missing (rail_in_out.glb belt). */

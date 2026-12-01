@@ -27,6 +27,38 @@ const SWITCH_COMPANY_CHANNEL = 'simulator:switch-company'
 /** electron/main.cjs 의 GET_COMPANY_ID_CHANNEL 과 같아야 한다 */
 const GET_COMPANY_ID_CHANNEL = 'simulator:get-company-id'
 
+const MENU_SAVE_CHANNEL = 'simulator:menu-save'
+
+const PROJECT_CHANNELS = {
+  root: 'simulator:projects-root',
+  list: 'simulator:projects-list',
+  create: 'simulator:projects-create',
+  open: 'simulator:projects-open',
+  save: 'simulator:projects-save',
+  reveal: 'simulator:projects-reveal',
+  delete: 'simulator:projects-delete',
+  rename: 'simulator:projects-rename',
+  migrate: 'simulator:projects-migrate',
+  pick: 'simulator:projects-pick',
+  chooseLocation: 'simulator:projects-choose-location',
+  revealRoot: 'simulator:projects-reveal-root',
+}
+
+const SET_TITLE_CHANNEL = 'simulator:set-window-title'
+
+const QUIT_CHANNEL = 'simulator:quit'
+
+/** electron/main.cjs 의 CLOSE_REQUESTED_CHANNEL 과 같아야 한다 */
+const CLOSE_REQUESTED_CHANNEL = 'simulator:close-requested'
+
+/** electron/main.cjs 의 ALLOW_CLOSE_CHANNEL 과 같아야 한다 */
+const ALLOW_CLOSE_CHANNEL = 'simulator:allow-close'
+
+/** electron/main.cjs 의 DISMISS_CLOSE_CHANNEL 과 같아야 한다 */
+const DISMISS_CLOSE_CHANNEL = 'simulator:dismiss-close'
+
+const GET_VERSION_CHANNEL = 'simulator:get-version'
+
 /** electron/main.cjs 의 COMPANY_ID_ARG_PREFIX 와 같아야 한다 */
 const COMPANY_ID_ARG_PREFIX = '--simulator-company='
 
@@ -109,8 +141,53 @@ contextBridge.exposeInMainWorld('electronApp', {
   },
   /** 시뮬레이터 창을 닫고 로그인 창으로 돌아간다 */
   switchCompany: () => ipcRenderer.invoke(SWITCH_COMPANY_CHANNEL).then(() => undefined),
+  /** 앱을 종료한다 */
+  quit: () => ipcRenderer.invoke(QUIT_CHANNEL).then(() => undefined),
+  /** 저장 확인 후 창을 닫거나 앱을 종료한다 */
+  allowClose: (reason) => ipcRenderer.invoke(ALLOW_CLOSE_CHANNEL, reason === 'close' ? 'close' : 'quit').then(() => undefined),
+  /** 저장 확인을 취소한다 */
+  dismissClose: () => ipcRenderer.invoke(DISMISS_CLOSE_CHANNEL).then(() => undefined),
+  /** 창 닫기(X) 또는 앱 종료 요청 */
+  onCloseRequested: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, reason) => {
+      callback(reason === 'close' ? 'close' : 'quit')
+    }
+    ipcRenderer.on(CLOSE_REQUESTED_CHANNEL, handler)
+    return () => ipcRenderer.removeListener(CLOSE_REQUESTED_CHANNEL, handler)
+  },
+  /** 패키지 버전 */
+  appVersion: (() => {
+    try {
+      const value = ipcRenderer.sendSync(GET_VERSION_CHANNEL)
+      return typeof value === 'string' && value ? value : '0.0.0'
+    } catch {
+      return '0.0.0'
+    }
+  })(),
   /** 시뮬레이터 창의 회사 id. preload 인자 또는 메인 프로세스 세션에서 동기적으로 읽는다 */
   getCompanyId,
+  projects: {
+    root: () => ipcRenderer.invoke(PROJECT_CHANNELS.root),
+    list: () => ipcRenderer.invoke(PROJECT_CHANNELS.list),
+    create: (payload) => ipcRenderer.invoke(PROJECT_CHANNELS.create, payload),
+    open: (projectPath) => ipcRenderer.invoke(PROJECT_CHANNELS.open, projectPath),
+    save: (payload) => ipcRenderer.invoke(PROJECT_CHANNELS.save, payload),
+    reveal: (projectPath) => ipcRenderer.invoke(PROJECT_CHANNELS.reveal, projectPath),
+    delete: (projectPath) => ipcRenderer.invoke(PROJECT_CHANNELS.delete, projectPath),
+    rename: (payload) => ipcRenderer.invoke(PROJECT_CHANNELS.rename, payload),
+    migrate: (payload) => ipcRenderer.invoke(PROJECT_CHANNELS.migrate, payload),
+    pick: () => ipcRenderer.invoke(PROJECT_CHANNELS.pick),
+    chooseLocation: () => ipcRenderer.invoke(PROJECT_CHANNELS.chooseLocation),
+    revealRoot: () => ipcRenderer.invoke(PROJECT_CHANNELS.revealRoot),
+  },
+  setWindowTitle: (title) => ipcRenderer.invoke(SET_TITLE_CHANNEL, title),
+  onMenuSave: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = () => { callback() }
+    ipcRenderer.on(MENU_SAVE_CHANNEL, handler)
+    return () => ipcRenderer.removeListener(MENU_SAVE_CHANNEL, handler)
+  },
   /** 스플래시 창이 메인 창의 진행률을 구독한다 */
   onSplashProgress: (callback) => {
     if (typeof callback !== 'function') return () => {}

@@ -8,6 +8,7 @@ import { DEFAULT_LAYOUT,ROBOT_REACH_MAX,SIMULATOR_CONFIG as C,EDITOR_HISTORY_LIM
 import { useSimulationStore } from "./useSimulationStore";
 import { useViewportSettingsStore } from "./useViewportSettingsStore";
 import { validateScene } from "@/domain/amr/navigation/sceneValidation";
+import { applyConveyorLengthChange } from "@/domain/conveyor/applyConveyorLength";
 import { beltConnections,extendBelt } from "@/domain/conveyor/conveyorLayout";
 import { lineConveyorIds,lineScannerIds,scannerExtension,scannerOutletTaken } from "@/domain/conveyor/scannerBelt";
 import { RAIL_IN_OUT_LENGTH } from "@/constants/conveyorLayoutConfig";
@@ -18,15 +19,15 @@ import { placementDefaults } from "@/constants/equipmentDefaults";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
 import { DEFAULT_BELT_SPEED, migrateSettings, unrealisticWarning } from "@/domain/simulation/equipmentSpeeds";
 import { log } from "@/stores/useLogStore";
-import { LINK_RULES, linkTypeFor, type SceneLink } from "@/types/links";
+import { LINK_RULES, linkTypeFor, type LinkType, type SceneLink } from "@/types/links";
 import { isSceneLinkAllowed, pruneInvalidLinks } from "@/domain/layout/linkConstraints";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
 import { DOOR_CONFIG } from "@/constants/door";
 import { snapDoorToWall } from "@/domain/room/roomWalls";
 import { applyPalletMounts, releaseMounts } from "@/domain/layout/palletMount";
 import { onRobotPedestalsChange, robotMountAt } from "@/domain/layout/robotPedestals";
-import type { ArrayGroupParams } from "@/domain/layout/arrayGroup";
-import { afterArrayMembersRemoved, arrayGroupMembers, clearArrayGroup, memberSettings, planRackArray, syncArrayOrigins } from "@/domain/layout/arrayGroup";
+import type { ArrayGroupPatch } from "@/domain/layout/arrayGroup";
+import { afterArrayMembersRemoved, applyArrayPose, arrayGroupMembers, arrayMemberId, canAddArrayModifier, clearArrayMembership, copyOriginSettings, defaultArrayParams, expandRemovedArrayIds, groupIdOf, isArrayApplyUnchanged, memberSettings, migrateSceneModifiers, modifierFromParams, planArray, setOriginModifier, snapshotArrayCopies, syncArrayLineLabels, syncArrayOrigins } from "@/domain/layout/arrayGroup";
 
 /** select: pick only (no gizmo); translate/rotate: gizmo mode on the selection. */
 export type EditorTool="select"|"translate"|"rotate";
@@ -120,9 +121,15 @@ interface SceneState{
   extendConveyor:(id:string,turn:ConveyorTurn)=>void;
   /** Adds a copy (new id/name, same pose/props/settings) and selects it; returns its id. */
   duplicate:(object:SceneEquipment,settings:EquipmentSettings)=>string|null;
-  /** Array group: apply count/gap/axis/label increment to this rack (and its group) as one undo step. */
-  applyRackArray:(id:string,patch:Partial<ArrayGroupParams>)=>void;
-  /** Split an array group, leaving members in place (one undo step). */
+  /** Apply array-modifier settings (count/offsets/labels) as one undo step. */
+  applyArray:(id:string,patch:ArrayGroupPatch)=>void;
+  applyRackArray:(id:string,patch:ArrayGroupPatch)=>void;
+  /** Add a modifier card to the origin object (Array to start). */
+  addModifier:(id:string,type:"array")=>void;
+  /** Remove a modifier and delete its generated copies (one undo step). */
+  removeModifier:(id:string,modifierId?:string)=>void;
+  /** Apply (bake) an array modifier: members become independent objects. */
+  applyModifier:(id:string)=>void;
   ungroupArray:(id:string)=>void;
   updateSettings:(id:string,values:Partial<EquipmentSettings>)=>void;remove:(id:string)=>void;
   /** Shuttle AMR '팔레트 포함': mounts a new pallet on its deck (on) or removes the mounted one (off); one undo step. */
@@ -161,7 +168,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     const state=get();
     if(id&&state.editing&&useLinkModeStore.getState().active)return;
     if(!id){if(state.selected!==null||state.selection.length||state.inspected!==null)set({selected:null,selection:[],inspected:null});return;}
-    const groupId=state.settings[id]?.arrayGroup?.id;
+    const groupId=groupIdOf(state.settings[id]);
     const members=groupId?arrayGroupMembers(state.objects,state.settings,groupId):[];
     if(members.length<2){if(state.selected!==id||state.inspected!==null||state.selection.length>1)set({selected:id,selection:[id],inspected:null});return;}
     const current=selectedIds(state);
@@ -179,6 +186,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   removeMany:ids=>{
     const state=get();if(!state.editing)return;
     const gone=new Set(ids.filter(id=>state.settings[id]));if(!gone.size)return;
+    expandRemovedArrayIds(state.objects,state.settings,gone);
     for(const p of mountedPallets(state.objects,state.settings,gone))gone.add(p.id);
     const removed=[...gone].flatMap(id=>{const group=state.settings[id]?.arrayGroup;return group?[{id,group}]:[];});
     let next={...state.settings};for(const id of gone){delete next[id];next=releaseMounts(next,id);}
@@ -198,6 +206,14 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       next[id]={...config,...patch};count++;if(patch.capacity!==undefined)capacity=true;
     }
     if(!count)return 0;
+    const labelTouched=ids.some((id)=>{
+      const patch=typeof values==="function"?values(state.settings[id]!,id):values;
+      return patch.lineLabel!==undefined||patch.showLineSign!==undefined;
+    });
+    if(labelTouched){
+      const synced=syncArrayLineLabels(state.objects,next,ids);
+      if(synced!==next)Object.assign(next,synced);
+    }
     const pruned=pruneMounts(state,next,ids);
     const roleTouched=ids.some((id)=>{
       const patch=typeof values==="function"?values(state.settings[id]!,id):values;
@@ -258,66 +274,113 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     const object:SceneEquipment={...source,...(source.floor?{floor:{...source.floor}}:{}),id,name:equipmentAssignedName(source.kind,state.settings[source.id],state.nextId)};
     // A shuttle's mounted pallet is copied with it (on the copy's deck).
     const riders=source.kind==="amr"?copyMounts(state.objects,state.settings,source.id,object,state.nextId+1):[];
-    const settings={...state.settings,[id]:migrateSettings(source.kind,{...config})};for(const r of riders)settings[r.object.id]=r.config;
+    const settings={...state.settings,[id]:clearArrayMembership(migrateSettings(source.kind,{...config}))};for(const r of riders)settings[r.object.id]=r.config;
     set({...history(state),objects:[...state.objects,object,...riders.map(r=>r.object)],settings,selected:id,pending:null,pendingPreset:null,nextId:state.nextId+1+riders.length,errors:[]});
     return id;
   },
-  applyRackArray:(id,patch)=>{
+  applyArray:(id,patch)=>{
     const state=get();
     if(!state.editing)return;
-    const plan=planRackArray(state.objects,state.settings,id,patch);
+    const plan=planArray(state.objects,state.settings,id,patch);
     if(!plan)return;
-    const unchanged=!plan.ungroup&&!plan.create.length&&!plan.removeIds.length&&plan.keep.every(item=>{
-      const object=state.objects.find(entry=>entry.id===item.id),group=state.settings[item.id]?.arrayGroup;
-      return !!object&&!!group&&group.id===plan.meta.id&&group.index===item.index&&group.count===plan.meta.count&&group.gap===plan.meta.gap&&group.axis===plan.meta.axis&&!!group.incrementLabel===!!plan.meta.incrementLabel&&Math.abs(object.x-item.pose.x)<1e-8&&Math.abs(object.z-item.pose.z)<1e-8&&Math.abs(object.yaw-item.pose.yaw)<1e-8;
-    });
-    if(unchanged)return;
+    if(isArrayApplyUnchanged(plan,state.objects,state.settings))return;
+    if(plan.keepModifier&&plan.meta.enabled===false){
+      const members=arrayGroupMembers(state.objects,state.settings,plan.meta.id);
+      if(members.some(entry=>entry.object.id!==plan.leaderId)){
+        const cache=snapshotArrayCopies(state.objects,state.settings,state.links,members,plan.leaderId);
+        plan.meta={...plan.meta,cachedMembers:cache.cachedMembers,cachedLinks:cache.cachedLinks};
+      }
+    }
     const gone=new Set(plan.removeIds);
     for(const pallet of mountedPallets(state.objects,state.settings,gone))gone.add(pallet.id);
     let objects=state.objects.filter(object=>!gone.has(object.id));
     let settings={...state.settings};
+    let links=state.links.filter(link=>!gone.has(link.from)&&!gone.has(link.to));
     for(const removed of gone){delete settings[removed];settings=releaseMounts(settings,removed);}
     if(plan.ungroup){
       const keep=plan.keep[0];
-      objects=objects.map(object=>object.id===keep.id?{...object,...keep.pose}:object);
-      if(settings[keep.id])settings[keep.id]=clearArrayGroup(settings[keep.id]);
-      set({...history(state),objects,settings,links:state.links.filter(link=>!gone.has(link.from)&&!gone.has(link.to)),selected:keep.id,selection:[keep.id],errors:[]});
+      objects=objects.map(object=>object.id===keep.id?applyArrayPose(object,keep.pose):object);
+      if(settings[keep.id])settings[keep.id]=plan.keepModifier?setOriginModifier(settings[keep.id],plan.meta):clearArrayMembership(settings[keep.id]);
+      set({...history(state),objects,settings,links,selected:keep.id,selection:[keep.id],errors:[]});
       return;
     }
     const leader=settings[plan.leaderId];
     if(!leader)return;
-    const {arrayGroup:_ignored,...leaderBase}=leader;
-    for(const item of plan.keep){
-      objects=objects.map(object=>object.id===item.id?{...object,...item.pose}:object);
-      const current=settings[item.id]??leader;
-      settings[item.id]=migrateSettings("rack",{...current,...memberSettings(leader,plan.meta,item.index)});
-    }
-    let nextId=state.nextId;
-    const createdIds=[];
     const source=objects.find(object=>object.id===plan.leaderId)??objects.find(object=>object.id===id);
     if(!source)return;
-    for(const item of plan.create){
-      const newId=`rack-${nextId}`;
-      objects.push({...source,...item.pose,id:newId,name:equipmentAssignedName("rack",leader,nextId)});
-      settings[newId]=migrateSettings("rack",{...leaderBase,...memberSettings(leader,plan.meta,item.index,true)});
-      createdIds.push(newId);
-      nextId++;
+    settings[plan.leaderId]=setOriginModifier(leader,plan.meta);
+    const leaderNow=settings[plan.leaderId];
+    const base=copyOriginSettings(leaderNow,source.kind);
+    for(const item of plan.keep){
+      objects=objects.map(object=>object.id===item.id?applyArrayPose(object,item.pose):object);
+      if(item.id===plan.leaderId){
+        const rest=memberSettings(leaderNow,plan.meta,item.index);
+        delete rest.arrayGroup;
+        settings[item.id]={...settings[item.id],...rest};
+        continue;
+      }
+      const current=settings[item.id]??base;
+      settings[item.id]=migrateSettings(source.kind,{...base,...current,...memberSettings(leaderNow,plan.meta,item.index)});
     }
-    const memberIds=[...plan.keep.map(item=>item.id),...createdIds];
-    const selected=memberIds.includes(id)?id:memberIds[0];
-    set({...history(state),objects,settings,links:state.links.filter(link=>!gone.has(link.from)&&!gone.has(link.to)),selected,selection:memberIds,nextId,errors:[]});
+    for(const item of plan.create){
+      const snapshot=item.snapshot;
+      const preferredId=snapshot&&!objects.some(object=>object.id===snapshot.object.id)?snapshot.object.id:arrayMemberId(plan.leaderId,item.index);
+      if(objects.some(object=>object.id===preferredId))continue;
+      const spawned=snapshot
+        ?{...applyArrayPose(snapshot.object,item.pose),id:preferredId,name:snapshot.object.name}
+        :{...applyArrayPose(source,item.pose),id:preferredId,name:source.name+" "+(item.index+1)};
+      objects.push(spawned);
+      const seed=snapshot?{...snapshot.settings}:{...base};
+      settings[preferredId]=migrateSettings(source.kind,{...seed,...memberSettings(leaderNow,plan.meta,item.index,!snapshot)});
+      for(const rider of snapshot?.riders??[]){
+        if(objects.some(object=>object.id===rider.object.id))continue;
+        objects.push({...rider.object});
+        settings[rider.object.id]=migrateSettings(rider.object.kind,{...rider.settings,mountedOn:preferredId});
+      }
+    }
+    if(plan.restoreLinks?.length){
+      const ids=new Set(objects.map(object=>object.id));
+      const have=new Set(links.map(link=>link.id));
+      for(const link of plan.restoreLinks){
+        if(!ids.has(link.from)||!ids.has(link.to))continue;
+        if(!(link.type in LINK_RULES))continue;
+        const type=link.type as LinkType;
+        if(have.has(link.id)||links.some(existing=>existing.from===link.from&&existing.to===link.to&&existing.type===type))continue;
+        links=[...links,{id:link.id,type,from:link.from,to:link.to}];
+        have.add(link.id);
+      }
+    }
+    const memberIds=arrayGroupMembers(objects,settings,plan.meta.id).map(entry=>entry.object.id);
+    const selected=memberIds.includes(id)?id:plan.leaderId;
+    set({...history(state),objects,settings,links:pruneInvalidLinks(links,{objects,settings,links}),selected,selection:memberIds,errors:[]});
   },
-  ungroupArray:(id)=>{
+  applyRackArray:(id,patch)=>{get().applyArray(id,patch);},
+  addModifier:(id,type)=>{
+    const state=get();
+    if(!state.editing||type!=="array")return;
+    const object=state.objects.find(entry=>entry.id===id);
+    const config=state.settings[id];
+    if(!object||!config||!canAddArrayModifier(config))return;
+    const modifier=modifierFromParams("mod-array-"+id,defaultArrayParams(),{enabled:true,origin:{x:object.x,z:object.z,yaw:object.yaw,y:object.elevation??0}});
+    set({...history(state),settings:{...state.settings,[id]:setOriginModifier(config,modifier)},errors:[]});
+  },
+  removeModifier:(id)=>{
     const state=get();
     if(!state.editing)return;
-    const groupId=state.settings[id]?.arrayGroup?.id;
+    get().applyArray(id,{count:1});
+  },
+  applyModifier:(id)=>{
+    const state=get();
+    if(!state.editing)return;
+    const groupId=groupIdOf(state.settings[id]);
     if(!groupId)return;
     const members=arrayGroupMembers(state.objects,state.settings,groupId);
     if(!members.length)return;
     const settings={...state.settings};
-    for(const entry of members)settings[entry.object.id]=clearArrayGroup(settings[entry.object.id]);
-    set({...history(state),settings,selected:id,selection:[id],errors:[]});
+    for(const entry of members)settings[entry.object.id]=clearArrayMembership(settings[entry.object.id]);
+    set({...history(state),settings,selected:id,selection:members.map(entry=>entry.object.id),errors:[]});
   },
+  ungroupArray:(id)=>{get().applyModifier(id);},
   extendConveyor:(id,turn)=>{
     const state=get(),source=state.objects.find(o=>o.id===id&&(o.kind==="conveyor"||o.kind==="scanner"));
     if(!state.editing||!source)return;
@@ -340,8 +403,9 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     const state=get(),object=state.objects.find(o=>o.id===id);
     if(!state.editing||object?.kind!=="conveyor")return;
     const next=snapRailInOutLength(length);
-    if(object.conveyorLength===next)return;
-    set({...history(state),objects:state.objects.map(o=>o.id===id?{...o,conveyorLength:next}:o),errors:[]});
+    const applied=applyConveyorLengthChange(state.objects,state.settings,id,next);
+    if(!applied)return;
+    set({...history(state),objects:applied.objects,settings:applied.settings,errors:[]});
   },
   updateConveyorSpan:(id,length,pose,mode)=>{
     const state=get(),object=state.objects.find(o=>o.id===id);
@@ -360,12 +424,12 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     }
     const base=spanDragBase??state;
     spanDragBase=null;
-    const original=base.objects.find(o=>o.id===id);
-    if(original&&Math.abs((original.conveyorLength??0)-nextLength)<1e-8&&Math.abs(original.x-pose.x)<1e-8&&Math.abs(original.z-pose.z)<1e-8){
+    const applied=applyConveyorLengthChange(base.objects,base.settings,id,nextLength,pose);
+    if(!applied){
       set({objects:base.objects});
       return;
     }
-    set({...history(base),objects:base.objects.map(o=>o.id===id?next:o),errors:[]});
+    set({...history(base),objects:applied.objects,settings:applied.settings,errors:[]});
   },
   updateFloor:(id,size)=>{
     const state=get(),object=state.objects.find(object=>object.id===id);
@@ -406,6 +470,10 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       changed = true;
     }
     if (!changed) return;
+    if (values.lineLabel !== undefined || values.showLineSign !== undefined) {
+      const synced = syncArrayLineLabels(state.objects, nextSettings, [id]);
+      if (synced !== nextSettings) Object.assign(nextSettings, synced);
+    }
     const pruned = pruneMounts(state, nextSettings, [id]);
     let objects = pruned.objects ?? state.objects;
     if (values.amrRole !== undefined || values.rackType !== undefined || values.dockRole !== undefined) {
@@ -453,7 +521,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       return {...history(current),objects,settings,nextId:current.nextId+1,errors:[]};
     });
   },
-  remove:id=>{if(!get().editing||!get().settings[id])return;set(state=>{const gone=new Set([id,...mountedPallets(state.objects,state.settings,new Set([id])).map(o=>o.id)]);const removed=[...gone].flatMap(removedId=>{const group=state.settings[removedId]?.arrayGroup;return group?[{id:removedId,group}]:[];});let next={...state.settings};for(const g of gone){delete next[g];next=releaseMounts(next,g);}const objects=state.objects.filter(object=>!gone.has(object.id));next=afterArrayMembersRemoved(objects,next,removed);return {...history(state),objects,links:state.links.filter(link=>!gone.has(link.from)&&!gone.has(link.to)),settings:next,selected:state.selected&&gone.has(state.selected)?null:state.selected,selection:state.selection.filter(s=>!gone.has(s)),errors:[]};});},
+  remove:id=>{if(!get().editing||!get().settings[id])return;set(state=>{const gone=new Set([id]);expandRemovedArrayIds(state.objects,state.settings,gone);for(const pallet of mountedPallets(state.objects,state.settings,gone))gone.add(pallet.id);const removed=[...gone].flatMap(removedId=>{const group=state.settings[removedId]?.arrayGroup;return group?[{id:removedId,group}]:[];});let next={...state.settings};for(const g of gone){delete next[g];next=releaseMounts(next,g);}const objects=state.objects.filter(object=>!gone.has(object.id));next=afterArrayMembersRemoved(objects,next,removed);return {...history(state),objects,links:state.links.filter(link=>!gone.has(link.from)&&!gone.has(link.to)),settings:next,selected:state.selected&&gone.has(state.selected)?null:state.selected,selection:state.selection.filter(s=>!gone.has(s)),errors:[]};});},
   edit:()=>{if(get().editing)return;useSimulationStore.getState().reset();set({editing:true,errors:[],inspected:null});},
   complete:()=>{const state=get(),errors=validateScene(state.objects,state.settings,state.links);if(!errors.length)useSimulationStore.getState().reset();set({errors,editing:errors.length>0,pending:null,inspected:null});},
   clear:()=>{if(!get().editing)useSimulationStore.getState().reset();set({...history(get()),props:[],lighting:null,camera:null,demo:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:useViewportSettingsStore.getState().autoConnect,selected:null,pending:null,editing:true,errors:[]});},
@@ -462,7 +530,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     if (!state.editing) return false;
     // Placed docks other than 빈 팔레트 적치장 become stop points on their equipment (links retargeted).
     const template = migrateFactoryShell(migrateRobotArmPlace(migrateTemplateDocks(source)));
-    const objects = template.equipment.map((entry, index) => ({
+    const rawObjects = template.equipment.map((entry, index) => ({
       kind: entry.kind, x: entry.x, z: entry.z, yaw: entry.yaw, conveyorTurn: entry.conveyorTurn,
       ...(entry.conveyorPath ? { conveyorPath: entry.conveyorPath } : {}),
       ...(() => {
@@ -474,12 +542,15 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       ...(entry.floor ? { floor: { ...entry.floor } } : {}),
       id: `${entry.kind}-${index + 1}`, name: equipmentAssignedName(entry.kind, entry.settings, index + 1),
     }));
-    const configs = Object.fromEntries(objects.map((object, index) => {
+    const rawConfigs = Object.fromEntries(rawObjects.map((object, index) => {
       const raw = template.equipment[index].settings;
       const role = migrateConveyorRole(raw?.conveyorRole);
       const settings = raw && role !== raw.conveyorRole ? { ...raw, conveyorRole: role } : raw;
       return [object.id, settingsFor(object.kind, settings)];
     }));
+    const migrated = migrateSceneModifiers(rawObjects, rawConfigs);
+    const objects = migrated.objects;
+    const configs = migrated.settings;
     // Template links reference equipment by index; invalid or out-of-range / role-mismatched entries are dropped.
     const links: SceneLink[] = [];
     const scene = { objects, settings: configs };

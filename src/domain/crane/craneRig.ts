@@ -102,7 +102,34 @@ export function registerCraneModelRig(rig: CraneRig | null) {
   glbRig = rig;
 }
 
-/** 시뮬이 쓰는 크레인 rig: GLB 에서 읽은 값이 있으면 그것, 없으면 설정 기반 기본값. */
+/** 설정의 레일 길이·마스트 높이를 rig 의 주행 범위·승강 상한에 반영한다. 값이 없으면 기존 rig 치수를 유지한다. */
+export function applyCraneDimensions(rig: CraneRig, settings: CraneRigSettings | undefined): CraneRig {
+  const D = CRANE_DEFAULTS;
+  const length = clamp(finite(settings?.craneRailLength) ?? craneTravelRange(rig), D.limits.railLength);
+  const mast = clamp(finite(settings?.craneMastHeight) ?? rig.mastTop.y, D.limits.mastHeight);
+  const oldRange = craneTravelRange(rig);
+  if (Math.abs(oldRange - length) < 1e-8 && Math.abs(rig.mastTop.y - mast) < 1e-8) return rig;
+  const mid = (rig.railStart.z + rig.railEnd.z) / 2;
+  const dir = rig.railEnd.z >= rig.railStart.z ? 1 : -1;
+  const startZ = mid - dir * (length / 2);
+  const endZ = mid + dir * (length / 2);
+  const span = rig.railEnd.z - rig.railStart.z;
+  const mapZ = (z: number) => (Math.abs(span) < 1e-8 ? startZ : startZ + ((z - rig.railStart.z) / span) * (endZ - startZ));
+  const mapPd = (pd: Vec3 | null): Vec3 | null => (pd ? { x: pd.x, y: pd.y, z: mapZ(pd.z) } : null);
+  return {
+    ...rig,
+    railStart: { ...rig.railStart, z: startZ },
+    railEnd: { ...rig.railEnd, z: endZ },
+    travelRest: { ...rig.travelRest, z: mapZ(rig.travelRest.z) },
+    carriageRest: { ...rig.carriageRest, z: mapZ(rig.carriageRest.z) },
+    mastTop: { x: rig.mastTop.x, y: mast, z: mapZ(rig.mastTop.z) },
+    forkPoint: { ...rig.forkPoint, z: mapZ(rig.forkPoint.z) },
+    pdIn: mapPd(rig.pdIn),
+    pdOut: mapPd(rig.pdOut),
+  };
+}
+
+/** 시뮬이 쓰는 크레인 rig: GLB 가 있으면 그것을 바탕으로, 설정의 레일 길이·마스트 높이를 반영한다. */
 export function craneRigOf(settings: CraneRigSettings | undefined): CraneRig {
-  return glbRig ?? defaultCraneRig(settings);
+  return applyCraneDimensions(glbRig ?? defaultCraneRig(settings), settings);
 }

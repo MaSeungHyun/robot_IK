@@ -1,17 +1,22 @@
-import InfoTip from "@/components/InfoTip";
 import { useShallow } from "zustand/react/shallow";
 import {
   EQUIPMENT_NAMES,
   selectedIds,
   useSceneStore,
 } from "@/stores/useSceneStore";
+import { useHudStore } from "@/stores/useHudStore";
 import { applyToIds } from "@/stores/actions/applyEquipmentSettings";
 import Select from "@/components/Select";
-import { FLOOR_CONFIG } from "@/constants/simulatorLayout";
 import Panel from "@/ui/Hud/_components/Panel";
 import EquipmentDetails from "@/ui/Hud/equipment/details/EquipmentDetails";
 import { SettingsOnlyContext } from "@/ui/Hud/equipment/details/_components/playLockState";
 import LinkSection from "@/ui/Hud/equipment/details/_components/LinkSection";
+import ModifiersSection from "@/ui/Hud/equipment/modifiers/ModifiersSection";
+import { LINKABLE_KINDS } from "@/types/links";
+import type { ObjectPropertiesTab } from "@/types/hud";
+import ObjectFloorSettings from "@/ui/Hud/object/ObjectFloorSettings";
+import ObjectPropertiesTabs from "@/ui/Hud/object/ObjectPropertiesTabs";
+import ObjectTransformFields from "@/ui/Hud/object/ObjectTransformFields";
 
 export default function ObjectPropertiesPanel({
   embedded = false,
@@ -24,16 +29,14 @@ export default function ObjectPropertiesPanel({
       selected: state.selected,
       settings: state.settings,
       editing: state.editing,
-      tool: state.tool,
       select: state.select,
-      setTool: state.setTool,
       updatePose: state.updatePose,
-      updateSettings: state.updateSettings,
       updateFloor: state.updateFloor,
-      remove: state.remove,
       selection: state.selection,
     })),
   );
+  const propertiesTab = useHudStore((store) => store.objectPropertiesTab);
+  const setObjectPropertiesTab = useHudStore((store) => store.setObjectPropertiesTab);
 
   const object = state.objects.find((o) => o.id === state.selected);
 
@@ -55,64 +58,13 @@ export default function ObjectPropertiesPanel({
   const enabledMixed = enabledValues.some(
     (value) => value !== settings.enabled,
   );
-  // Same look as the shared Select trigger (flat compact field).
-  const input =
-    "h-6 w-full min-w-0 rounded-[3px] border border-[#2c2e33] bg-[#1b1c1f] px-2 text-xs tabular-nums text-text-primary outline-none hover:border-[#3a3d43] focus:border-brand-primary disabled:opacity-40 disabled:hover:border-[#2c2e33] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
-  const row = "grid grid-cols-[56px_1fr] items-center gap-2";
-  const rowLabel = "text-xs text-text-secondary";
-  // Scene pose is planar (x, z, yaw); the other axes are shown fixed.
-  // Thin axis colour bar inside the left edge of each transform input (X red, Y green, Z blue).
-  const AXIS_BAR = { x: "bg-axis-x", y: "bg-axis-y", z: "bg-axis-z" } as const;
-  const axisField = (
-    axis: "x" | "y" | "z",
-    key: string,
-    field: React.ReactNode,
-  ) => (
-    <span key={key} className="relative block min-w-0">
-      <span
-        aria-hidden
-        className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[3px] rounded-full ${AXIS_BAR[axis]}`}
-      />
-      {field}
-    </span>
-  );
-  const fixed = (value: number, axis: "x" | "y" | "z", group: string) =>
-    axisField(
-      axis,
-      axis,
-      <input
-        aria-label={`${group} ${axis}`}
-        className={`${input} pl-3`}
-        value={value}
-        disabled
-        readOnly
-      />,
-    );
-  const pose = (axis: "x" | "z" | "yaw", label: string) =>
-    axisField(
-      axis === "yaw" ? "y" : axis,
-      label,
-      <input
-        aria-label={label}
-        type="number"
-        disabled={!state.editing}
-        step={axis === "yaw" ? 15 : 0.1}
-        value={Number(
-          (axis === "yaw"
-            ? (object.yaw * 180) / Math.PI
-            : object[axis]
-          ).toFixed(2),
-        )}
-        onChange={(e) => {
-          const value = e.currentTarget.valueAsNumber;
-          if (Number.isFinite(value))
-            state.updatePose(object.id, {
-              [axis]: axis === "yaw" ? (value * Math.PI) / 180 : value,
-            });
-        }}
-        className={`${input} pl-3`}
-      />,
-    );
+  const linkable = LINKABLE_KINDS.has(object.kind);
+  const tabAvailable = (tab: ObjectPropertiesTab) => {
+    if (tab === "link") return linkable && !mixedKinds;
+    if (tab === "modifier") return !mixedKinds;
+    return true;
+  };
+  const activeTab = tabAvailable(propertiesTab) ? propertiesTab : "settings";
 
   return (
     <Panel
@@ -121,7 +73,7 @@ export default function ObjectPropertiesPanel({
       className={embedded ? undefined : "h-full min-h-0 flex-1 overflow-hidden"}
     >
       {!embedded && (
-        <div className="mb-4 flex shrink-0 items-center justify-between">
+        <div className="mb-2 flex shrink-0 items-center justify-between">
           <h2 className="text-sm font-semibold">오브젝트 속성</h2>
           <button
             aria-label="속성 패널 닫기"
@@ -132,6 +84,12 @@ export default function ObjectPropertiesPanel({
           </button>
         </div>
       )}
+      <ObjectPropertiesTabs
+        activeTab={activeTab}
+        linkable={linkable}
+        mixedKinds={mixedKinds}
+        onChange={setObjectPropertiesTab}
+      />
       {/* Header stays fixed; only the property body scrolls. */}
       <div
         className={
@@ -140,143 +98,71 @@ export default function ObjectPropertiesPanel({
             : "flex min-h-0 flex-auto flex-col overflow-y-auto -mr-4 pr-2.5 [scrollbar-gutter:stable] scrollbar-thin"
         }
       >
-        <Select
-          label="선택한 오브젝트"
-          value={object.id}
-          options={state.objects.map((o) => ({ value: o.id, label: o.name }))}
-          onValueChange={state.select}
-        />
+        {activeTab === "settings" && (
+          <>
+            <Select
+              label="선택한 오브젝트"
+              value={object.id}
+              options={state.objects.map((o) => ({ value: o.id, label: o.name }))}
+              onValueChange={state.select}
+            />
 
-        {multi && (
-          <div className="mt-2 rounded-[3px] border border-[#2c2e33] bg-[#1b1c1f] px-2 py-1.5 text-[11px] text-text-secondary">
-            <span className="text-text-primary">{ids.length}개 선택됨</span>
-            {mixedKinds
-              ? ` · ${[...kinds].map((kind) => (kind ? EQUIPMENT_NAMES[kind] : "")).join(", ")} 혼합: 공통 설정만 표시`
-              : ` · ${EQUIPMENT_NAMES[object.kind]} 일괄 편집`}
-            <span className="mt-0.5 block">
-              위치·회전은 활성 오브젝트({object.name}) 기준
-            </span>
-          </div>
-        )}
-        <div className="mt-3 flex flex-col gap-2">
-          {(
-            [
-              [
-                "position",
-                [
-                  pose("x", "position x"),
-                  fixed(0, "y", "position"),
-                  pose("z", "position z"),
-                ],
-              ],
-              [
-                "rotation",
-                [
-                  fixed(0, "x", "rotation"),
-                  pose("yaw", "rotation y °"),
-                  fixed(0, "z", "rotation"),
-                ],
-              ],
-              [
-                "scale",
-                [
-                  fixed(1, "x", "scale"),
-                  fixed(1, "y", "scale"),
-                  fixed(1, "z", "scale"),
-                ],
-              ],
-            ] as const
-          ).map(([label, fields]) => (
-            <div key={label} className={row}>
-              <span className={rowLabel}>{label}</span>
-              <div className="grid grid-cols-3 gap-1">{fields}</div>
-            </div>
-          ))}
-        </div>
-        {!multi && object.kind === "floor" && object.floor && (
-          <section className="mt-5 border-t border-white/10 pt-4">
-            <h3 className="mb-3 flex items-center text-xs text-text-primary">바닥 / 벽<InfoTip label="바닥 / 벽 설명" text="벽 높이 0 = 바닥만. 벽을 올리면 기둥과 천장 트러스가 함께 생성됩니다. 위에서 보면 천장이 숨겨지고, 내부 시점에서는 표시됩니다." /></h3>
-            <div className="flex flex-col gap-2">
-              {(
-                [
-                  ["width", "너비", 1],
-                  ["depth", "깊이", 1],
-                  ["wallHeight", "높이", FLOOR_CONFIG.wallStep],
-                ] as const
-              ).map(([key, label, step]) => (
-                <label key={key} className={row}>
-                  <span className={rowLabel}>{label}</span>
-                  <input
-                    aria-label={`바닥 ${label}`}
-                    className={input}
-                    type="number"
-                    disabled={!state.editing}
-                    min={key === "wallHeight" ? 0 : 1}
-                    max={
-                      key === "wallHeight"
-                        ? FLOOR_CONFIG.maxWallHeight
-                        : FLOOR_CONFIG.maxSize
-                    }
-                    step={step}
-                    value={object.floor![key]}
-                    onChange={(e) => {
-                      const value = e.currentTarget.valueAsNumber;
-                      if (Number.isFinite(value))
-                        state.updateFloor(object.id, { [key]: value });
-                    }}
-                  />
-                </label>
-              ))}
-            </div>
-          </section>
-        )}
-        {!mixedKinds && (
-          <section className="mt-5 border-t border-white/10 pt-4">
-            {/* Same settings components as the Play details panel (live vs. "정지 후 변경 가능"). */}
-            <SettingsOnlyContext.Provider value>
-              <EquipmentDetails object={object} />
-            </SettingsOnlyContext.Provider>
-          </section>
-        )}
-        {mixedKinds && (
-          <section className="mt-5 border-t border-white/10 pt-4">
-            <h3 className="mb-3 text-xs text-text-primary">공통 설정</h3>
-            <label className="flex items-center gap-2 text-xs text-text-primary">
-              <input
-                type="checkbox"
-                checked={settings.enabled}
-                ref={(el) => {
-                  if (el) el.indeterminate = enabledMixed;
-                }}
-                onChange={(e) =>
-                  applyToIds(ids, () => ({ enabled: e.currentTarget.checked }))
-                }
+            {multi && (
+              <div className="mt-2 rounded-[3px] border border-white/10 bg-bg-primary px-2 py-1.5 text-[11px] text-text-secondary">
+                <span className="text-text-primary">{ids.length}개 선택됨</span>
+                {mixedKinds
+                  ? ` · ${[...kinds].map((kind) => (kind ? EQUIPMENT_NAMES[kind] : "")).join(", ")} 혼합: 공통 설정만 표시`
+                  : ` · ${EQUIPMENT_NAMES[object.kind]} 일괄 편집`}
+                <span className="mt-0.5 block">
+                  위치·회전은 활성 오브젝트({object.name}) 기준
+                </span>
+              </div>
+            )}
+            <ObjectTransformFields
+              object={object}
+              editing={state.editing}
+              onPoseChange={(patch) => state.updatePose(object.id, patch)}
+            />
+            {!multi && (
+              <ObjectFloorSettings
+                object={object}
+                editing={state.editing}
+                onChange={(patch) => state.updateFloor(object.id, patch)}
               />
-              작동 활성화
-              {enabledMixed && (
-                <span className="text-text-secondary">(혼합)</span>
-              )}
-            </label>
-          </section>
+            )}
+            {!mixedKinds && (
+              <section className="mt-5 border-t border-white/10 pt-4">
+                {/* Same settings components as the Play details panel (live vs. "정지 후 변경 가능"). */}
+                <SettingsOnlyContext.Provider value>
+                  <EquipmentDetails object={object} />
+                </SettingsOnlyContext.Provider>
+              </section>
+            )}
+            {mixedKinds && (
+              <section className="mt-5 border-t border-white/10 pt-4">
+                <h3 className="mb-3 text-xs text-text-primary">공통 설정</h3>
+                <label className="flex items-center gap-2 text-xs text-text-primary">
+                  <input
+                    type="checkbox"
+                    checked={settings.enabled}
+                    ref={(el) => {
+                      if (el) el.indeterminate = enabledMixed;
+                    }}
+                    onChange={(e) =>
+                      applyToIds(ids, () => ({ enabled: e.currentTarget.checked }))
+                    }
+                  />
+                  작동 활성화
+                  {enabledMixed && (
+                    <span className="text-text-secondary">(혼합)</span>
+                  )}
+                </label>
+              </section>
+            )}
+          </>
         )}
-        {/* {state.editing && object.kind === "conveyor" && (
-          <p className="mt-4 text-[11px] leading-relaxed text-sky-300/80">
-            끝점의 +를 눌러 좌회전 · 직진 · 우회전 구간을 연결하세요. 끝점끼리
-            가까이 놓으면 자동으로 붙습니다.
-          </p>
-        )} */}
-        <div className="mt-3">
-          <LinkSection object={object} />
-        </div>
-        {/* {state.editing && (
-          <Button
-            type="button"
-            onClick={() => useSceneStore.getState().removeMany(ids)}
-            className="mt-auto self-end w-full border-fault text-fault"
-          >
-            {multi ? `Delete (${ids.length})` : "Delete"}
-          </Button>
-        )} */}
+        {activeTab === "modifier" && <ModifiersSection object={object} />}
+        {activeTab === "link" && <LinkSection object={object} />}
       </div>
     </Panel>
   );

@@ -4,7 +4,7 @@ import { ASRS_DEFAULTS as A } from "@/constants/asrsRack";
 import type { AsrsFrame } from "@/domain/rack/asrsLayout";
 
 function labelTexture(text: string, aspect: number) {
-  const width = 1024;
+  const width = 768;
   const height = Math.max(64, Math.round(width / Math.max(0.2, aspect)));
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -35,7 +35,7 @@ function labelTexture(text: string, aspect: number) {
 
 function SignBoard({ texture, frame, endZ, width, height }: { texture: CanvasTexture; frame: AsrsFrame; endZ: number; width: number; height: number }) {
   const midX = (frame.front + frame.back) / 2;
-  const y = frame.height + A.lidThickness - height / 2;
+  const y = frame.height + A.lidThickness - A.signTopGap - height / 2;
   const midZ = (frame.minZ + frame.maxZ) / 2;
   const outward = endZ >= midZ ? 1 : -1;
   const z = endZ + outward * (A.postSize / 2 + A.signOffset + A.signThickness / 2);
@@ -47,17 +47,19 @@ function SignBoard({ texture, frame, endZ, width, height }: { texture: CanvasTex
         <meshStandardMaterial color={A.signColor} metalness={A.signMetalness} roughness={A.signRoughness} />
       </mesh>
       <mesh position={[0, 0, outward * face]} rotation={[0, outward < 0 ? Math.PI : 0, 0]} userData={{ noOutline: true }}>
-        <planeGeometry args={[width * 0.92, height * 0.92]} />
+        <planeGeometry args={[width * 0.9, height * 0.88]} />
         <meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
   );
 }
 
-/** 랙 길이 방향 양 끝(±Z) 짧은 면에 붙는 라인 표시 간판. 뚜껑 상단에 맞추고 아래로 내리며, 끝면과 같은 너비. */
+/** 랙 길이 방향 양 끝(±Z) 짧은 면에 붙는 세로형 라인 표시 간판. 너비는 끝면 전체, 상단은 뚜껑보다 약간 아래. */
 export default function AsrsLineLabel({ text, frame }: { text: string; frame: AsrsFrame }) {
   const width = Math.max(0.2, frame.front - frame.back);
-  const height = A.signHeight;
+  const lidTop = frame.height + A.lidThickness;
+  const maxHeight = Math.max(0.4, lidTop - A.signTopGap - 0.05);
+  const height = Math.min(maxHeight, Math.max(A.signHeight, width * 1.15));
   const texture = useMemo(() => labelTexture(text, width / height), [text, width, height]);
   useEffect(() => () => texture.dispose(), [texture]);
   return (

@@ -9,6 +9,7 @@ import {
   HEAD_BOB_AMPLITUDE as BOB, HEAD_BOB_STRIDE, MAX_PITCH, MOUSE_SENSITIVITY, PERSON_EYE_HEIGHT, RUN_MULTIPLIER,
   WALK_ACCELERATION, WALK_DAMPING, WALK_FOV, WALK_SPEED,
 } from "@/constants/people";
+import { isTypingInField } from "@/lib/keyboard";
 
 const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "ShiftRight"]);
 
@@ -96,8 +97,6 @@ export default function WalkControls() {
       s.yaw -= event.movementX * MOUSE_SENSITIVITY;
       s.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, s.pitch - event.movementY * MOUSE_SENSITIVITY));
     };
-    const editable = (target: EventTarget | null) =>
-      target instanceof Element && !!target.closest('input,textarea,select,[contenteditable="true"],[role="textbox"]');
     // Capture phase, consumed: walk keys never reach the editor shortcuts (G/R are not walk keys and pass through,
     // and the editor is inactive during play anyway).
     const onKeyDown = (event: KeyboardEvent) => {
@@ -105,7 +104,7 @@ export default function WalkControls() {
         useWalkModeStore.getState().setActive(false);
         return;
       }
-      if (!KEYS.has(event.code) || editable(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!KEYS.has(event.code) || isTypingInField(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
       s.keys.add(event.code);
       event.preventDefault();
       event.stopPropagation();

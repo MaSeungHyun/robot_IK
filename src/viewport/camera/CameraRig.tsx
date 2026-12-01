@@ -15,6 +15,7 @@ import { focusSphere, selectedFocusId } from "@/viewport/camera/frameSelected";
 import { useWalkModeStore } from "@/stores/useWalkModeStore";
 import { bookmarkScope, legacyBookmarkScope, bookmarkSlot, loadBookmarks, saveBookmark, showBookmarkToast, slotLabel } from "@/viewport/camera/cameraBookmarks";
 import { loadView, saveView } from "@/viewport/camera/cameraPersist";
+import { isShortcutUiBlocked, isTypingInField } from "@/lib/keyboard";
 
 const TARGET: [number, number, number] = [0, 0.45, 0];
 const MAX_POLAR = Math.PI / 2.05;
@@ -271,7 +272,7 @@ export default function CameraRig() {
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (
-        event.key.toLowerCase() !== "f" ||
+        event.code !== "KeyF" ||
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
@@ -279,17 +280,8 @@ export default function CameraRig() {
         event.defaultPrevented
       )
         return;
-      if (
-        event.target instanceof Element &&
-        event.target.closest(
-          'input,textarea,select,[contenteditable="true"],[role="textbox"]',
-        )
-      )
-        return;
-      if (
-        document.querySelector('[role="dialog"]:not([data-keeps-shortcuts]),[role="listbox"],[role="menu"]')
-      )
-        return;
+      if (isTypingInField(event.target)) return;
+      if (isShortcutUiBlocked(event)) return;
       if (useCameraTrackingStore.getState().trackedId) return;
       const c = controls.current,
         id = selectedFocusId();
@@ -340,8 +332,8 @@ export default function CameraRig() {
       if (slot < 0 || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.defaultPrevented || event.repeat) return;
       const scene = useSceneStore.getState();
       if (scene.editing) return;
-      if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"],[role="textbox"]')) return;
-      if (document.querySelector('[role="dialog"]:not([data-keeps-shortcuts]),[role="listbox"],[role="menu"]')) return;
+      if (isTypingInField(event.target)) return;
+      if (isShortcutUiBlocked(event)) return;
       if (useWalkModeStore.getState().active || useCameraTrackingStore.getState().trackedId) return;
       const c = controls.current;
       if (!c) return;

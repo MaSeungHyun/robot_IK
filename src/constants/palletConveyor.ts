@@ -6,6 +6,11 @@ import { STREAM_CONFIG } from "@/constants/simulation";
  * An AMR docks on the transfer point in front of a belt end and its top roller conveyor rolls the
  * pallet across (AMR -> outbound belt start), so no lift / fork motion is involved.
  */
+/** Accumulation cap for a belt of `length` m (default = rail.glb length). */
+export function maxPalletsFor(length: number) {
+  const span = length > 0 ? length : CONVEYOR_LAYOUT.length;
+  return Math.max(1, Math.floor(span / (STREAM_CONFIG.palletDepth + 0.3)));
+}
 export const PALLET_CONVEYOR = {
   /** Accent of the inbound / outbound conveyor markings (#02dfef, not blue). */
   accent: "#02dfef",
@@ -18,7 +23,7 @@ export const PALLET_CONVEYOR = {
   /** Roll-over from the AMR top onto the belt start (s). */
   transferSeconds: 2,
   /** Pallets on an outbound belt at once (accumulation queue length). */
-  maxPallets: Math.max(1, Math.floor(CONVEYOR_LAYOUT.length / (STREAM_CONFIG.palletDepth + 0.3))),
+  maxPallets: maxPalletsFor(CONVEYOR_LAYOUT.length),
   /** Depalletizing: drop distance before the belt end (m) when the robot can reach it. */
   dropBeforeEnd: 2,
 } as const;

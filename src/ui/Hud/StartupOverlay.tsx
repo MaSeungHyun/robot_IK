@@ -5,6 +5,7 @@ import { useThumbnailStore } from "@/stores/useThumbnailStore";
 import { useWarmupStore } from "@/stores/useWarmupStore";
 import logo from "@/assets/images/logo_grapicar.png";
 import { reportSplashProgress, revealAppWindow } from "@/lib/appWindow";
+import { useProjectStore } from "@/stores/useProjectStore";
 /** Loading stages in order: [from %, to %] of the single bar, label and the task line under it. */
 const STAGES = {
   download: {
@@ -56,6 +57,8 @@ const SPLASH_COMPLETE_HOLD_MS = 400;
  * One monotonic bar weighted across the stages; phases without a measurable % creep toward their end.
  */
 export default function StartupOverlay() {
+  const browsing = useProjectStore((state) => state.browsing);
+  const available = useProjectStore((state) => state.available);
   const progress = useProgress((state) => state.progress);
   const downloading = useProgress((state) => state.active);
   const item = useProgress((state) => state.item);
@@ -123,6 +126,9 @@ export default function StartupOverlay() {
   }, [done, stage]);
 
   const percent = done ? 100 : Math.min(99, Math.floor(shown));
+
+  // 프로젝트 매니저에서는 워밍업 오버레이를 가리지 않는다. 백그라운드 워밍업은 계속한다.
+  if (available && browsing) return null;
 
   return (
     <div

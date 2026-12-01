@@ -2,22 +2,22 @@ const { BrowserWindow } = require('electron')
 const path = require('node:path')
 
 /** 로그인 창 크기 (px) */
-const LOGIN_SIZE = { width: 1040, height: 640, minWidth: 880, minHeight: 560 }
+const LOGIN_SIZE = { width: 520, height: 680 }
 
 /** 헤더 높이 (px). src/index.css --titlebar-height 와 같아야 한다 */
-const TITLE_BAR_HEIGHT = 44
+const TITLE_BAR_HEIGHT = 32
 
-/** 헤더 아래 테두리(1px). 오버레이가 이 줄을 가리지 않게 높이를 뺀다 */
+/** 헤더 아래 테두리(1px). CSS 타이틀바 높이는 overlay + 1px */
 const TITLE_BAR_BORDER = 1
 
-/** 윈도우 버튼 오버레이 높이. 헤더 높이에서 테두리를 빼 버튼 아래 보더가 보이게 한다 */
-const TITLE_BAR_OVERLAY_HEIGHT = TITLE_BAR_HEIGHT - TITLE_BAR_BORDER
+/** 윈도우 버튼 오버레이 높이. Bridge와 같이 32px */
+const TITLE_BAR_OVERLAY_HEIGHT = TITLE_BAR_HEIGHT
 
-/** 헤더 배경(--color-bg-primary)과 맞춤 */
-const TITLE_BAR_COLOR = '#1b1c1f'
+/** 타이틀바 배경(--titlebar-bg)과 맞춤 */
+const TITLE_BAR_COLOR = '#121417'
 
-/** 헤더 아이콘·글자(--color-text-primary)와 맞춤 */
-const TITLE_BAR_SYMBOL_COLOR = '#f0f0f0'
+/** 타이틀바 아이콘·글자(--titlebar-fg)와 맞춤 */
+const TITLE_BAR_SYMBOL_COLOR = '#f2f5f6'
 
 /** 맥 신호등 한 변 (px) */
 const TRAFFIC_LIGHT_SIZE = 12
@@ -34,8 +34,13 @@ function createLoginWindow() {
   return new BrowserWindow({
     width: LOGIN_SIZE.width,
     height: LOGIN_SIZE.height,
-    minWidth: LOGIN_SIZE.minWidth,
-    minHeight: LOGIN_SIZE.minHeight,
+    minWidth: LOGIN_SIZE.width,
+    minHeight: LOGIN_SIZE.height,
+    maxWidth: LOGIN_SIZE.width,
+    maxHeight: LOGIN_SIZE.height,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
     center: true,
     show: false,
     title: 'Factory Simulator',

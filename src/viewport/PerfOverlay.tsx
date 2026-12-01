@@ -19,14 +19,10 @@ import {
 import { log } from "@/stores/useLogStore";
 import { useThumbnailStore } from "@/stores/useThumbnailStore";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
-import { cn } from "@/lib/style";
-import { useSimulationStore } from "@/stores/useSimulationStore";
+import { isTypingInField } from "@/lib/keyboard";
+import { useViewportOverlayAnchor } from "@/lib/viewportChrome";
+import { useSceneStore } from "@/stores/useSceneStore";
 
-const isTyping = (target: EventTarget | null) =>
-  target instanceof Element &&
-  !!target.closest(
-    'input,textarea,select,[contenteditable="true"],[role="textbox"]',
-  );
 
 type Reading = {
   fps: number;
@@ -317,8 +313,8 @@ export default function PerfReadout() {
   const enabled = useViewportSettingsStore((state) => state.perfOverlay);
   const expanded = useViewportSettingsStore((state) => state.perfExpanded);
   const [reading, setReading] = useState<Reading | null>(null);
-
-  const running = useSimulationStore((state) => state.running);
+  const editing = useSceneStore((state) => state.editing);
+  const anchor = useViewportOverlayAnchor(enabled, editing);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -330,7 +326,7 @@ export default function PerfReadout() {
         event.repeat
       )
         return;
-      if (event.code !== "KeyP" || isTyping(event.target)) return;
+      if (event.code !== "KeyP" || isTypingInField(event.target)) return;
       event.preventDefault();
       useViewportSettingsStore.getState().togglePerfOverlay();
     };
@@ -390,12 +386,11 @@ export default function PerfReadout() {
 
   return (
     <div
+      ref={anchor.ref}
       role={expanded ? "region" : undefined}
       aria-label={expanded ? "성능 추이 (최근 2분)" : undefined}
-      className={cn(
-        "absolute top-12 z-30 rounded-md border border-white/10 bg-bg-primary/70 p-1 font-mono text-xs backdrop-blur-sm z-50",
-        running ? "left-3" : "left-14",
-      )}
+      className="absolute z-50 rounded-md border border-white/10 bg-bg-primary/70 p-1 font-mono text-xs backdrop-blur-sm"
+      style={anchor.style}
     >
       {expanded ? (
         <div className="flex flex-col">

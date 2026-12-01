@@ -10,6 +10,7 @@ import Icon from "@/components/Icon";
 import { useCameraTrackingStore } from "@/stores/useCameraTrackingStore";
 import CycleStateSection from "@/ui/Hud/equipment/cycle/CycleStateSection";
 import { useSettingsOnly } from "@/ui/Hud/equipment/details/_components/playLockState";
+import ModifiersSection from "@/ui/Hud/equipment/modifiers/ModifiersSection";
 
 type Props = EquipmentDetailProps & {
   status: ReactNode;
@@ -74,6 +75,7 @@ export default function EquipmentDetailLayout({
       </div>
 
       <EquipmentIdentity object={object} status={status} />
+      <ModifiersSection object={object} />
       {settingsBlock}
       <CycleStateSection id={object.id} />
       <DetailSection title="실시간 지표">{summary}</DetailSection>

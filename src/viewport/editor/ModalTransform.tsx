@@ -10,14 +10,12 @@ import { useSceneStore } from "@/stores/useSceneStore";
 import { editableGroups, lastPointer } from "@/viewport/editor/editableRegistry";
 import { useLivePoseStore } from "@/stores/useLivePoseStore";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
+import { isImeKey, isTypingInField } from "@/lib/keyboard";
 
 const ROTATION_STEP = Math.PI / 12; // same as the rotate gizmo's rotationSnap
 const snap = (value: number, step: number) => Math.round(value / step) * step;
 const GUIDE_EXTENT = 500;
 const AXIS_DIR = { x: new Vector3(1, 0, 0), z: new Vector3(0, 0, 1) } as const;
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-
 /**
  * Parameter t of the point on the line `point + t·dir` closest to `ray` (null when the ray runs
  * along the line, e.g. looking straight down the axis). Works for perspective and ortho rays.
@@ -193,19 +191,20 @@ export default function ModalTransform() {
       finish(event.button === 0);
     };
     const key = (event: KeyboardEvent) => {
-      const switchTo = event.key.toLowerCase() === "r" ? "rotate" : event.key.toLowerCase() === "g" ? "move" : null;
+      if (isImeKey(event)) return;
+      const switchTo = event.code === "KeyR" ? "rotate" : event.code === "KeyG" ? "move" : null;
       if (switchTo && switchTo !== session.mode && !event.ctrlKey && !event.metaKey && !event.altKey) {
         // G <-> R: drop the uncommitted change and restart from the original pose in the other mode.
         event.preventDefault();
         event.stopPropagation();
         restore();
         useModalTransformStore.getState().begin({ ...session, mode: switchTo });
-      } else if (session.mode === "move" && (event.key.toLowerCase() === "x" || event.key.toLowerCase() === "z")
-        && !event.ctrlKey && !event.metaKey && !event.altKey && !isTyping(event.target)) {
+      } else if (session.mode === "move" && (event.code === "KeyX" || event.code === "KeyZ")
+        && !event.ctrlKey && !event.metaKey && !event.altKey && !isTypingInField(event.target)) {
         // Blender-style: same key again frees the move, the other key switches axis.
         event.preventDefault();
         event.stopPropagation();
-        const next = event.key.toLowerCase() as "x" | "z";
+        const next = event.code === "KeyX" ? "x" : "z";
         const store = useModalTransformStore.getState();
         store.setAxis(store.axis === next ? null : next);
         if (pointer) apply(pointer);

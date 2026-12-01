@@ -1,12 +1,14 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { isCompanyId, type CompanyId } from "@/types/company";
+import type { ProjectIpcResult, ProjectOpenResult, ProjectSummary } from "@/types/project";
+import type { SceneTemplate } from "@/types/sceneTemplate";
 
-/** 헤더 배경(--color-bg-primary)과 같은 기본 타이틀바 색 */
-const TITLE_BAR_COLOR = "#1b1c1f";
+/** 타이틀바 배경(--titlebar-bg)과 같은 기본 색 */
+const TITLE_BAR_COLOR = "#121417";
 
-/** 헤더 아이콘·글자(--color-text-primary)와 같은 윈도우 버튼 심볼 색 */
-const TITLE_BAR_SYMBOL_COLOR = "#f0f0f0";
+/** 타이틀바 아이콘·글자(--titlebar-fg)와 같은 윈도우 버튼 심볼 색 */
+const TITLE_BAR_SYMBOL_COLOR = "#f2f5f6";
 
 /** electron/preload.cjs 가 노출하는 스플래시 진행률. status/detail 은 현재 로딩 단계 문구 */
 export interface SplashProgress {
@@ -35,8 +37,36 @@ interface ElectronAppApi {
   openWorkspace?: (companyId: CompanyId) => Promise<void>;
   /** 시뮬레이터 창을 닫고 로그인 창으로 돌아간다 */
   switchCompany?: () => Promise<void>;
+  /** 앱을 종료한다 */
+  quit?: () => Promise<void>;
+  /** 메인 창 닫기/종료를 렌더러가 확인한 뒤 진행한다 */
+  allowClose?: (reason?: "close" | "quit") => Promise<void>;
+  /** 저장 확인을 취소해 닫기 요청을 해제한다 */
+  dismissClose?: () => Promise<void>;
+  /** 창 닫기(X) 또는 앱 종료 요청을 받는다 */
+  onCloseRequested?: (callback: (reason: "close" | "quit") => void) => () => void;
+  /** 패키지 버전 (preload에서 동기적으로 읽음) */
+  appVersion?: string;
   /** 시뮬레이터 창의 회사 id를 시작 시점에 동기적으로 읽는다 */
   getCompanyId?: () => CompanyId | null;
+  /** 네이티브 창 제목을 바꾼다 */
+  setWindowTitle?: (title: string) => Promise<void>;
+  /** Documents/Grapicar/Simulator 프로젝트 파일 작업 */
+  projects?: {
+    root: () => Promise<ProjectIpcResult<{ root: string; projects: string }>>;
+    list: () => Promise<ProjectIpcResult<{ projects: ProjectSummary[]; recents: ProjectSummary[]; root: string; projectsDir?: string }>>;
+    create: (payload: { name: string; companyId?: CompanyId; template?: SceneTemplate | null; directory?: string }) => Promise<ProjectIpcResult<ProjectOpenResult>>;
+    open: (projectPath: string) => Promise<ProjectIpcResult<ProjectOpenResult>>;
+    save: (payload: { path: string; scene: SceneTemplate }) => Promise<ProjectIpcResult<ProjectSummary>>;
+    reveal: (projectPath: string) => Promise<ProjectIpcResult<{ revealed: boolean }>>;
+    delete: (projectPath: string) => Promise<ProjectIpcResult<{ path: string }>>;
+    rename: (payload: { path: string; name: string }) => Promise<ProjectIpcResult<ProjectSummary>>;
+    migrate: (payload: { templates: readonly SceneTemplate[]; companyId?: CompanyId }) => Promise<ProjectIpcResult<{ created: ProjectSummary[]; skipped: { id: string; reason: string }[]; root: string }>>;
+    pick: () => Promise<ProjectIpcResult<ProjectOpenResult | null>>;
+    chooseLocation: () => Promise<ProjectIpcResult<string | null>>;
+    revealRoot: () => Promise<ProjectIpcResult<{ revealed: boolean; path: string }>>;
+  };
+  onMenuSave?: (callback: () => void) => () => void;
 }
 
 declare global {
@@ -113,8 +143,8 @@ export function syncTitleBarOverlay() {
   if (!api) return;
 
   const styles = getComputedStyle(document.documentElement);
-  const color = cssColorToHex(styles.getPropertyValue("--color-bg-primary") || TITLE_BAR_COLOR, TITLE_BAR_COLOR);
-  const symbolColor = cssColorToHex(styles.getPropertyValue("--color-text-primary") || TITLE_BAR_SYMBOL_COLOR, TITLE_BAR_SYMBOL_COLOR);
+  const color = cssColorToHex(styles.getPropertyValue("--titlebar-bg") || TITLE_BAR_COLOR, TITLE_BAR_COLOR);
+  const symbolColor = cssColorToHex(styles.getPropertyValue("--titlebar-fg") || TITLE_BAR_SYMBOL_COLOR, TITLE_BAR_SYMBOL_COLOR);
 
   void api({ color, symbolColor }).catch((error: unknown) => {
     console.error("Failed to sync the title bar overlay:", error);
@@ -179,4 +209,48 @@ export function switchCompanyWindow() {
     console.error("Failed to switch the company window:", error);
   });
   return true;
+}
+
+/** 일렉트론 앱을 종료한다. preload가 없으면 창만 닫는다. */
+export function quitAppWindow() {
+  const api = window.electronApp?.quit;
+  if (api) {
+    void api().catch((error: unknown) => {
+      console.error("Failed to quit the app:", error);
+    });
+    return;
+  }
+  window.close();
+}
+
+/** 메인 창의 닫기/종료 요청(창 X, Cmd+Q 등)을 구독한다. */
+export function onAppWindowCloseRequested(callback: (reason: "close" | "quit") => void) {
+  const api = window.electronApp?.onCloseRequested;
+  if (!api) return () => {};
+  return api(callback);
+}
+
+/** 저장 확인 후 창을 닫거나 앱을 종료한다. */
+export function allowAppWindowClose(reason: "close" | "quit" = "quit") {
+  const api = window.electronApp?.allowClose;
+  if (api) {
+    void api(reason).catch((error: unknown) => {
+      console.error("Failed to close the app window:", error);
+    });
+    return;
+  }
+  if (reason === "quit") {
+    quitAppWindow();
+    return;
+  }
+  window.close();
+}
+
+/** 창 닫기 확인을 취소했음을 메인 프로세스에 알린다. */
+export function dismissAppWindowClose() {
+  const api = window.electronApp?.dismissClose;
+  if (!api) return;
+  void api().catch((error: unknown) => {
+    console.error("Failed to dismiss the close request:", error);
+  });
 }

@@ -33,7 +33,7 @@ export default function Select<T extends string>({
       <RadixSelect.Trigger
         aria-label={label}
         title={current}
-        className={`flex h-6 ${widthClassName} items-center justify-between gap-2 rounded-[3px] border border-[#2c2e33] bg-[#1b1c1f] px-2 text-xs tabular-nums text-text-primary outline-none hover:border-[#3a3d43] focus-visible:border-brand-primary data-[state=open]:border-brand-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-[#2c2e33]`}
+        className={`flex h-6 min-h-6 shrink-0 ${widthClassName} items-center justify-between gap-2 rounded-[3px] border border-[#2c2e33] bg-[#1b1c1f] px-2 text-xs tabular-nums text-text-primary outline-none hover:border-[#3a3d43] focus-visible:border-brand-primary data-[state=open]:border-brand-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-[#2c2e33]`}
       >
         <span className="min-w-0 flex-1 truncate text-left">
           <RadixSelect.Value />

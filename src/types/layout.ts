@@ -5,8 +5,51 @@ import type { EquipmentMetadata } from "@/types/equipment";
 /** "crane" = 스태커 크레인 (AS/RS 통로를 주행하며 팔레트를 입·출고, docs/stacker-crane-design.md). */
 export type EquipmentKind="robot"|"pallet"|"conveyor"|"amr"|"dock"|"scanner"|"floor"|"rack"|"door"|"rail"|"transfer"|"crane";
 export type EquipmentPose={x:number;z:number;yaw:number};
-/** 랙 배열 그룹. 같은 id 멤버가 하나의 그룹이며, index 0 이 원점 슬롯이다. */
-export type RackArrayGroup={id:string;index:number;count:number;gap:number;axis:"x"|"z";incrementLabel?:boolean;skipped?:number[];origin?:EquipmentPose};
+/** 배열 오프셋 벡터 (로컬 X=폭, Y=높이, Z=길이). */
+export type ArrayOffsetVec={x:number;y:number;z:number};
+/** 배열 오프셋 사용 여부 + 로컬 XYZ. */
+export type ArrayOffsetState = { on: boolean; x: number; y: number; z: number };
+/** 멤버가 가리키는 배열 모디파이어 참조. 파라미터는 원본의 modifiers 에만 둔다. */
+export type ArrayGroupRef = { id: string; index: number };
+/** Blender 스타일 Array 모디파이어. 원본 EquipmentSettings.modifiers 가 단일 소스이다. */
+export type ArrayModifier = {
+  id: string;
+  type: "array";
+  enabled?: boolean;
+  count: number;
+  relative: ArrayOffsetState;
+  constant: ArrayOffsetState;
+  incrementLabel?: boolean;
+  skipped?: number[];
+  origin?: EquipmentPose & { y?: number };
+  overrides?: Record<number, Partial<EquipmentSettings>>;
+  /** enabled=false 일 때 숨긴 복사본. 다시 켜면 같은 id/설정으로 복구한다. */
+  cachedMembers?: ArrayMemberCache[];
+  cachedLinks?: ArrayCachedLink[];
+};
+export type ArrayMemberCache = {
+  index: number;
+  object: SceneEquipment;
+  settings: EquipmentSettings;
+  riders?: { object: SceneEquipment; settings: EquipmentSettings }[];
+};
+export type ArrayCachedLink = { id: string; type: string; from: string; to: string };
+export type EquipmentModifier = ArrayModifier;
+/** 구 저장본: 모든 멤버에 파라미터가 복제되어 있다. 로드 시 modifiers + ArrayGroupRef 로 옮긴다. */
+export type RackArrayGroup = {
+  id: string;
+  index: number;
+  count: number;
+  gap?: number;
+  axis?: "x" | "z";
+  incrementLabel?: boolean;
+  skipped?: number[];
+  origin?: EquipmentPose & { y?: number };
+  relativeOffset?: boolean;
+  relative?: ArrayOffsetVec;
+  constantOffset?: boolean;
+  constant?: ArrayOffsetVec;
+};
 export type FactoryLayout=Record<Exclude<EquipmentKind,"scanner"|"floor"|"rack"|"door"|"rail"|"transfer"|"crane">,EquipmentPose>;
 /** Floor/wall room: integer grid cells, centered on the object pose; wallHeight 0 = floor only. */
 export type FloorSize={width:number;depth:number;wallHeight:number;/** false: no generated roof (e.g. the template draws its own glb roof). */roof?:boolean;/** true: the template's glb shell (factory.glb "Enviroment") draws the walls and floor; the room keeps only an invisible floor-click plane. */glbShell?:boolean};
@@ -81,8 +124,10 @@ export type EquipmentSettings={outboundRatio?:number;speed:number;reach:number;c
   lineLabel?:string;
   /** AS/RS 랙 전용: 상단 양쪽 라인 표시 간판. 기본 false. 구 저장본은 lineLabel 이 있으면 true 로 본다. */
   showLineSign?:boolean;
-  /** 랙 배열 그룹. 같은 id 를 가진 멤버가 하나의 그룹이며, 없으면 단독 랙이다. */
-  arrayGroup?:RackArrayGroup;
+  /** 원본에 부여된 모디파이어 (배열 등). 멤버에는 두지 않는다. */
+  modifiers?: EquipmentModifier[];
+  /** 배열 멤버의 참조({ id, index }). 구 저장본은 RackArrayGroup(파라미터 포함)일 수 있으며 로드 시 옮긴다. */
+  arrayGroup?: ArrayGroupRef | RackArrayGroup;
   /** 크레인 전용: 주행 속도·가속 (m/s, m/s²), 승강 속도·가속, 포크 속도·가속, 집기/놓기 정착 시간(s). 비어 있으면 CRANE_DEFAULTS. */
   craneTravelSpeed?:number;craneTravelAccel?:number;craneLiftSpeed?:number;craneLiftAccel?:number;craneForkSpeed?:number;craneForkAccel?:number;craneDwellSeconds?:number;
   /** 크레인 전용: "single" = 입고 또는 출고 1건씩, "dual" = 입고 직후 곧바로 출고 (복귀 생략). 기본 dual. */

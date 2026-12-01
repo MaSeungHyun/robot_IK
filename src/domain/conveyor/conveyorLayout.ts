@@ -1,26 +1,37 @@
-import type { ConveyorTurn, EquipmentPose, SceneEquipment } from "@/types/layout";
+import type { ConveyorRole, ConveyorTurn, EquipmentPose, SceneEquipment } from "@/types/layout";
+import { isRailInOutRole } from "@/types/layout";
 import { CONVEYOR_LAYOUT as C } from "@/constants/conveyorLayoutConfig";
+import { RAIL_IN_OUT_CONVEYOR } from "@/constants/railInOutConveyor";
 import { pathLength, pathLocalPoint, type ConveyorPathId } from "@/domain/conveyor/conveyorPaths";
 
 type BeltPose = EquipmentPose & { conveyorTurn?: ConveyorTurn; conveyorPath?: ConveyorPathId; conveyorLength?: number };
 /** Shape-only belt fields; a pose may be passed along (ignored). */
 export type BeltShape = Pick<BeltPose,"conveyorTurn"|"conveyorPath"|"conveyorLength"> & Partial<EquipmentPose>;
-/** Straight belt length (configurable; default = rail.glb belt). */
-export const straightLength = (belt: BeltShape) => belt.conveyorLength && belt.conveyorLength > 0 ? belt.conveyorLength : C.length;
-export function beltLength(belt: BeltShape) {
+/** Straight belt length (configurable; default = rail.glb, or 12 m for 입하/출고). */
+export const straightLength = (belt: BeltShape, role?: ConveyorRole) => {
+  if (belt.conveyorLength && belt.conveyorLength > 0) return belt.conveyorLength;
+  return isRailInOutRole(role) ? RAIL_IN_OUT_CONVEYOR.defaultLength : C.length;
+};
+export function beltLength(belt: BeltShape, role?: ConveyorRole) {
   if (belt.conveyorPath) return pathLength(belt.conveyorPath);
-  return !belt.conveyorTurn || belt.conveyorTurn === "straight" ? straightLength(belt) : Math.PI * C.radius / 2;
+  return !belt.conveyorTurn || belt.conveyorTurn === "straight" ? straightLength(belt, role) : Math.PI * C.radius / 2;
 }
-export function beltLocalPoint(belt: BeltShape, distance: number) {
+export function beltLocalPoint(belt: BeltShape, distance: number, role?: ConveyorRole) {
   if (belt.conveyorPath) return pathLocalPoint(belt.conveyorPath, distance);
   const turn = belt.conveyorTurn ?? "straight";
-  if (turn === "straight") { const length = straightLength(belt); return { x: 0, z: distance - length / 2, yaw: 0 }; }
+  if (turn === "straight") { const length = straightLength(belt, role); return { x: 0, z: distance - length / 2, yaw: 0 }; }
   const angle = distance / C.radius, side = turn === "left" ? -1 : 1;
   return { x: side * C.radius * (1 - Math.cos(angle)), z: -C.radius + C.radius * Math.sin(angle), yaw: side * angle };
 }
-export function beltPoint(belt: BeltPose, distance: number) {
-  const p = beltLocalPoint(belt, distance), c = Math.cos(belt.yaw), s = Math.sin(belt.yaw);
+export function beltPoint(belt: BeltPose, distance: number, role?: ConveyorRole) {
+  const p = beltLocalPoint(belt, distance, role), c = Math.cos(belt.yaw), s = Math.sin(belt.yaw);
   return { x: belt.x + p.x * c + p.z * s, z: belt.z - p.x * s + p.z * c, yaw: belt.yaw + p.yaw };
+}
+/** New centre (x, z) that keeps the inlet (distance 0) fixed in world space when length changes. */
+export function inletFixedCenter(belt: BeltPose, nextLength: number, role?: ConveyorRole) {
+  const start = beltPoint(belt, 0, role);
+  const half = nextLength / 2;
+  return { x: start.x + Math.sin(belt.yaw) * half, z: start.z + Math.cos(belt.yaw) * half };
 }
 const sameEndpoint = (a: EquipmentPose, b: EquipmentPose) =>
   Math.hypot(a.x-b.x,a.z-b.z)<C.connectionTolerance && Math.cos(a.yaw-b.yaw)>.999;

@@ -2,7 +2,9 @@
 
 /* electron/main.cjs TITLE_BAR_HEIGHT 와 같아야 한다 */
 :root {
-  --titlebar-height: 44px;
+  --titlebar-height: 32px;
+  --titlebar-bg: #121417;
+  --titlebar-fg: #f2f5f6;
   /* 헤더 오른쪽 첫 컨트롤과 윈도우 버튼 사이 여백 */
   --titlebar-control-gap: 10px;
   /* env(titlebar-area-*) 가 없을 때 Windows 캡션 버튼 너비 */
@@ -111,9 +113,9 @@
   box-sizing: border-box;
   width: 100%;
   /* 윈도우 버튼(titleBarOverlay color)과 같은 불투명 배경 */
-  background-color: var(--color-bg-primary);
-  /* env 가 더 작거나 비어도 로고(h-10)·테두리(1px)가 잘리지 않게 최소 높이를 지킨다 */
-  height: max(var(--titlebar-height), env(titlebar-area-height, 0px));
+  background-color: var(--titlebar-bg, #121417);
+  /* 32px 오버레이 + 아래 1px 보더 */
+  height: calc(max(var(--titlebar-height), env(titlebar-area-height, 0px)) + 1px);
   overflow: visible;
   grid-template-rows: 1fr;
   -webkit-app-region: drag;
@@ -126,6 +128,11 @@
       100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)
     )
   );
+}
+
+.titlebar-no-drag,
+.electron-window-header .titlebar-no-drag {
+  -webkit-app-region: no-drag;
 }
 
 .electron-window-header :is(
@@ -155,4 +162,79 @@
 .electron-window-header-mac {
   padding-left: max(var(--titlebar-traffic-lights), env(titlebar-area-x, 0px));
   padding-right: max(0.5rem, var(--titlebar-control-gap));
+}
+
+/* 일렉트론 HUD는 커스텀 타이틀바 아래에 붙인다 */
+.electron-hud-offset {
+  padding-top: max(calc(var(--titlebar-height) + 1px), calc(env(titlebar-area-height, 0px) + 1px));
+}
+
+
+/* 프로젝트 매니저 (Bridge 토큰). 에디터 전역 색은 바꾸지 않는다. */
+.project-manager {
+  font-family: Pretendard, "Pretendard Variable", ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  color: #f2f5f6;
+  background-color: #0a0b0d;
+}
+
+.bridge-field {
+  min-height: 36px;
+  width: 100%;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+  background-color: #0a0b0d;
+  padding: 0.5rem 0.75rem;
+  font-size: 14px;
+  color: var(--color-text-primary);
+  outline: none;
+}
+
+.bridge-field:hover {
+  border-color: var(--color-offline);
+}
+
+.bridge-field:focus {
+  border-color: var(--color-brand-primary);
+}
+
+.bridge-field:disabled {
+  color: var(--color-offline);
+}
+
+.bridge-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+}
+
+.bridge-panel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+  background-color: var(--color-bg-primary);
+}
+
+.bridge-project-card-surface {
+  background-image: linear-gradient(to right, color-mix(in srgb, var(--color-brand-primary) 20%, transparent), var(--color-bg-primary), #0a0b0d);
+}
+
+.bridge-panel-body {
+  min-height: 0;
+  flex: 1 1 0%;
+  overflow-y: auto;
+}
+
+.bridge-panel-title {
+  flex-shrink: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+  padding: 0.75rem 1rem;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text-primary);
 }

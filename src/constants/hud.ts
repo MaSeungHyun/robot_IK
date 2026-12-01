@@ -9,6 +9,13 @@ export const INSPECTOR_TABS = [
   { id: "dashboard", label: "Dashboard", icon: "ChartNoAxesCombined" },
 ] as const;
 
+/** Object inspector (Blender-style) property tabs. */
+export const OBJECT_PROPERTIES_TABS = [
+  { id: "settings", label: "속성", icon: "SlidersHorizontal" },
+  { id: "modifier", label: "모디파이어", icon: "Wrench" },
+  { id: "link", label: "연결", icon: "Link" },
+] as const;
+
 /** Header Sim Time readout: DOM write interval (~30 Hz) and max extrapolation past the last snapshot (s, x speed). */
 export const HEADER_CLOCK = { updateMs: 33, maxExtrapolationS: 0.3 } as const;
 

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import Button from "@/components/Button";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import Icon from "@/components/Icon";
 import SideTooltip from "@/components/SideTooltip";
 import { ASSET_PRESETS, thumbnailKey } from "@/constants/assetPresets";
@@ -39,6 +40,8 @@ export default function AssetRail() {
   const [logOpen, setLogOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const pending = useSceneStore((s) => s.pending);
+  const objectCount = useSceneStore((s) => s.objects.length);
+  const clearScene = useSceneStore((s) => s.clear);
   const errors = useLogStore(
     (s) => s.entries.filter((entry) => entry.level === "error").length,
   );
@@ -117,32 +120,52 @@ export default function AssetRail() {
             </button>
           </Fragment>
         ))}
-        <button
-          type="button"
-          aria-label="로그"
-          aria-expanded={logOpen}
-          onClick={() => toggle("log")}
-          className={cn(
-            railButton,
-            "group/tip relative mt-auto",
-            logOpen && "bg-brand-primary/10 text-brand-primary",
-          )}
-        >
-          <Icon icon="Terminal" aria-hidden="true" className="size-5" />
-          <SideTooltip label="로그" />
-          {/* Red (errors) takes precedence over yellow (warnings). */}
-          {errors > 0 ? (
-            <span
-              className="absolute top-1 right-1 size-2 rounded-full bg-fault"
-              aria-label={`오류 ${errors}건`}
-            />
-          ) : warnings > 0 ? (
-            <span
-              className="absolute top-1 right-1 size-2 rounded-full bg-warning"
-              aria-label={`경고 ${warnings}건`}
-            />
-          ) : null}
-        </button>
+        <div className="mt-auto flex flex-col items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="로그"
+            aria-expanded={logOpen}
+            onClick={() => toggle("log")}
+            className={cn(
+              railButton,
+              "group/tip relative",
+              logOpen && "bg-brand-primary/10 text-brand-primary",
+            )}
+          >
+            <Icon icon="Terminal" aria-hidden="true" className="size-5" />
+            <SideTooltip label="로그" />
+            {/* Red (errors) takes precedence over yellow (warnings). */}
+            {errors > 0 ? (
+              <span
+                className="absolute top-1 right-1 size-2 rounded-full bg-fault"
+                aria-label={`오류 ${errors}건`}
+              />
+            ) : warnings > 0 ? (
+              <span
+                className="absolute top-1 right-1 size-2 rounded-full bg-warning"
+                aria-label={`경고 ${warnings}건`}
+              />
+            ) : null}
+          </button>
+          <span aria-hidden className="h-px w-7 shrink-0 bg-white/10" />
+          <ConfirmDialog
+            trigger={
+              <button
+                type="button"
+                aria-label="Scene 전체 지우기"
+                className={cn(railButton, "group/tip relative hover:text-fault")}
+              >
+                <Icon icon="Trash" aria-hidden="true" className="size-5" />
+                <SideTooltip label="Scene 전체 지우기" />
+              </button>
+            }
+            title="Scene을 전부 지울까요?"
+            description={`설비 ${objectCount}개와 연결, 바닥·벽, 소품이 모두 삭제됩니다. 실행 취소(Ctrl+Z)로 되돌릴 수 있습니다.`}
+            confirmLabel="전체 지우기"
+            danger
+            onConfirm={clearScene}
+          />
+        </div>
       </nav>
       {open === "templates" && <TemplateFlyout templates={templates} onDone={() => setOpen(null)} />}
       {logOpen && (
@@ -174,7 +197,6 @@ export default function AssetRail() {
 }
 
 function TemplateFlyout({ templates, onDone }: { templates: SceneTemplate[]; onDone: () => void }) {
-  const clear = useSceneStore((s) => s.clear);
   return (
     <div role="dialog" aria-label="템플릿" data-keeps-shortcuts="" className={cn(flyout, "w-96")}>
       <h2 className="mb-2 text-sm font-semibold text-text-primary">템플릿</h2>
@@ -203,9 +225,6 @@ function TemplateFlyout({ templates, onDone }: { templates: SceneTemplate[]; onD
       </div>
       <Button className="mt-3 w-full" onClick={() => downloadSceneTemplate()} title="현재 배치(연결·문·바닥/벽·GLB 소품·조명 포함)를 템플릿 JSON으로 내려받기">
         현재 배치를 템플릿으로 저장 (JSON)
-      </Button>
-      <Button className="mt-2 w-full" onClick={clear}>
-        Clear (전체 배치 지우기)
       </Button>
     </div>
   );

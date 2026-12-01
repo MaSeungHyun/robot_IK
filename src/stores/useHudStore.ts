@@ -1,9 +1,12 @@
 import { create } from "zustand";
 import { useSceneStore } from "@/stores/useSceneStore";
-import type { InspectorTab, WorkspaceMode } from "@/types/hud";
+import type { InspectorTab, ObjectPropertiesTab, WorkspaceMode } from "@/types/hud";
 
 interface HudState {
   inspectorTab: InspectorTab | null;
+  /** Last selected Blender-style object properties tab (settings / modifier / link). */
+  objectPropertiesTab: ObjectPropertiesTab;
+  setObjectPropertiesTab: (tab: ObjectPropertiesTab) => void;
   selectWorkspaceMode: (mode: WorkspaceMode) => void;
   /** Open asset-rail flyout (category or "templates"); kept in the store so placement, selection, undo/redo
    *  and HUD remounts never close it. */
@@ -15,6 +18,8 @@ interface HudState {
 
 export const useHudStore = create<HudState>((set) => ({
   inspectorTab: "equipments",
+  objectPropertiesTab: "settings",
+  setObjectPropertiesTab: (objectPropertiesTab) => set({ objectPropertiesTab }),
   assetFlyout: null,
   setAssetFlyout: (assetFlyout) => set({ assetFlyout }),
   selectWorkspaceMode: (mode) => {

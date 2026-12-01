@@ -55,7 +55,7 @@ export default function SimulationClock() {
   return (
     <div className="flex items-center gap-2 text-xs">
       <span className="text-text-secondary">Sim Time</span>
-      <span ref={text} className="w-[88px] font-mono tabular-nums text-text-primary">00:00:00.000</span>
+      <span ref={text} className="w-21 font-mono tabular-nums text-text-primary">00:00:00.000</span>
     </div>
   );
 }

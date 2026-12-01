@@ -184,10 +184,14 @@ export default function CompanyLoginGate({ layout = "overlay" }: CompanyLoginGat
                   onClick={() => enterCompany(id)}
                   className="group h-14 px-3 transition-all duration-150 hover:border-brand-primary/70 hover:bg-brand-primary/10"
                 >
-                  <CompanyLogo
-                    companyId={id}
-                    className="transition-transform duration-150 group-hover:scale-[1.03]"
-                  />
+                  {id === "grapicar" ? (
+                    <CompanyLogo
+                      companyId={id}
+                      className="transition-transform duration-150 group-hover:scale-[1.03]"
+                    />
+                  ) : (
+                    <span className="text-sm font-semibold text-text-primary">{catalog.name}</span>
+                  )}
                 </Button>
               );
             })}

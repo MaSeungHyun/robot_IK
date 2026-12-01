@@ -1,8 +1,9 @@
-const { app, BrowserWindow, ipcMain, protocol, powerSaveBlocker } = require('electron')
+const { app, BrowserWindow, ipcMain, protocol, powerSaveBlocker, Menu } = require('electron')
 const path = require('node:path')
 
 const { createSplashWindow } = require('./splashWindow.cjs')
 const { createLoginWindow } = require('./loginWindow.cjs')
+const { registerProjectIpc } = require('./projects.cjs')
 
 protocol.registerSchemesAsPrivileged([
   // fetch · 워커 · wasm · 공개 자산이 배포 exe 안의 dist 에서 그대로 읽히도록 권한을 연다
@@ -22,19 +23,19 @@ const SPLASH_COMPLETE_TRANSITION_MS = 500
 const SPLASH_COMPLETE_HOLD_MS = 400
 
 /** 헤더 높이 (px). src/index.css --titlebar-height 와 같아야 한다 */
-const TITLE_BAR_HEIGHT = 44
+const TITLE_BAR_HEIGHT = 32
 
-/** 헤더 아래 테두리(1px). 오버레이가 이 줄을 가리지 않게 높이를 뺀다 */
+/** 헤더 아래 테두리(1px). CSS 타이틀바 높이는 overlay + 1px */
 const TITLE_BAR_BORDER = 1
 
-/** 윈도우 버튼 오버레이 높이. 헤더 높이에서 테두리를 빼 버튼 아래 보더가 보이게 한다 */
-const TITLE_BAR_OVERLAY_HEIGHT = TITLE_BAR_HEIGHT - TITLE_BAR_BORDER
+/** 윈도우 버튼 오버레이 높이. Bridge와 같이 32px, 아래 1px 보더는 CSS가 담당한다 */
+const TITLE_BAR_OVERLAY_HEIGHT = TITLE_BAR_HEIGHT
 
-/** 헤더 배경(--color-bg-primary)과 맞춤 */
-const TITLE_BAR_COLOR = '#1b1c1f'
+/** 타이틀바 배경(--titlebar-bg)과 맞춤 */
+const TITLE_BAR_COLOR = '#121417'
 
-/** 헤더 아이콘·글자(--color-text-primary)와 맞춤 */
-const TITLE_BAR_SYMBOL_COLOR = '#f0f0f0'
+/** 타이틀바 아이콘·글자(--titlebar-fg)와 맞춤 */
+const TITLE_BAR_SYMBOL_COLOR = '#f2f5f6'
 
 /** 렌더러가 첫 화면 준비를 알리는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const READY_CHANNEL = 'simulator:renderer-ready'
@@ -56,6 +57,24 @@ const POWER_SAVE_CHANNEL = 'simulator:set-power-save'
 
 /** 로그인 창에서 시뮬레이터 창을 열 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const OPEN_WORKSPACE_CHANNEL = 'simulator:open-workspace'
+
+/** 렌더러가 네이티브 창 제목을 바꿀 때 쓰는 IPC 채널 */
+const SET_TITLE_CHANNEL = 'simulator:set-window-title'
+
+/** 렌더러가 앱을 종료할 때 쓰는 IPC 채널 */
+const QUIT_CHANNEL = 'simulator:quit'
+
+/** 메인 창 닫기/종료를 렌더러에 물어본다 */
+const CLOSE_REQUESTED_CHANNEL = 'simulator:close-requested'
+
+/** 렌더러가 저장 확인 후 닫기/종료를 진행한다 */
+const ALLOW_CLOSE_CHANNEL = 'simulator:allow-close'
+
+/** 렌더러가 저장 확인을 취소한다 */
+const DISMISS_CLOSE_CHANNEL = 'simulator:dismiss-close'
+
+/** 렌더러가 앱 버전을 동기적으로 읽을 때 쓰는 IPC 채널 */
+const GET_VERSION_CHANNEL = 'simulator:get-version'
 
 /** 시뮬레이터 창에서 로그인 창으로 돌아갈 때 쓰는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const SWITCH_COMPANY_CHANNEL = 'simulator:switch-company'
@@ -98,6 +117,10 @@ for (const flag of DISABLE_BACKGROUND_THROTTLE_SWITCHES) {
 
 let mainWindow = null
 let loginWindow = null
+/** 저장 확인을 마쳤거나 로그인 복귀처럼 프로그램이 창을 닫을 때 true */
+let allowMainWindowClose = false
+/** 렌더러의 저장 확인 대화상자가 열려 있는 동안 닫기 IPC를 한 번만 보낸다 */
+let closePromptPending = false
 let splash = null
 
 /** 현재 시뮬레이터 창에 전달된 회사 id. 로그인 화면에서는 null */
@@ -153,6 +176,24 @@ function visibleWindow() {
 
 function closeWindow(window) {
   if (window && !window.isDestroyed()) window.close()
+}
+
+function requestRendererClose(window, reason) {
+  if (closePromptPending) return
+  if (!window || window.isDestroyed() || !window.webContents || window.webContents.isDestroyed()) {
+    allowMainWindowClose = true
+    if (reason === 'quit') app.quit()
+    return
+  }
+  closePromptPending = true
+  window.webContents.send(CLOSE_REQUESTED_CHANNEL, reason === 'close' ? 'close' : 'quit')
+}
+
+function closeWindowWithoutPrompt(window) {
+  if (!window || window.isDestroyed()) return
+  allowMainWindowClose = true
+  closePromptPending = false
+  window.close()
 }
 
 // exe 를 두 번 실행하면 창을 새로 띄우지 않고 이미 켜진 창을 앞으로 가져온다
@@ -426,18 +467,20 @@ async function createMainWindow() {
   if (!isCompanyId(activeCompanyId)) {
     throw new Error('Cannot open the simulator window without a company id')
   }
+  allowMainWindowClose = false
+  closePromptPending = false
 
   const isMac = process.platform === 'darwin'
   const window = new BrowserWindow({
-    width: 1600,
-    height: 1000,
-    minWidth: 1400,
-    minHeight: 771,
+    width: 1280,
+    height: 800,
+    minWidth: 1280,
+    minHeight: 640,
     show: false,
     title: 'Factory Simulator',
     icon: path.join(__dirname, 'icon.ico'),
     autoHideMenuBar: true,
-    backgroundColor: '#1b1c1f',
+    backgroundColor: '#0a0b0d',
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
     ...(isMac ? { trafficLightPosition: { x: TRAFFIC_LIGHT_X, y: TRAFFIC_LIGHT_Y } } : {}),
     titleBarOverlay: isMac
@@ -489,6 +532,16 @@ async function createMainWindow() {
     scheduleReadyFallback(window)
   })
 
+  window.on('close', (event) => {
+    if (allowMainWindowClose) {
+      allowMainWindowClose = false
+      return
+    }
+    if (!window.webContents || window.webContents.isDestroyed()) return
+    event.preventDefault()
+    requestRendererClose(window, 'close')
+  })
+
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null
     setSimulationPowerSave(false)
@@ -514,19 +567,14 @@ async function startWorkspace(companyId) {
   workspaceOpening = true
   activeCompanyId = companyId
   resetRevealState()
-  showSplash()
-  sendProgressToSplash({
-    percent: 0,
-    done: false,
-    status: 'LOADING PROJECT DATA',
-    detail: 'OPENING WORKSPACE',
-  })
+  // 로그인 창은 메인 창이 준비되면 revealMainWindow 가 닫는다.
+  // 프로젝트 매니저는 3D 워밍업 전에 띄우므로 두 번째 스플래시는 쓰지 않는다.
 
   try {
     if (mainWindow && !mainWindow.isDestroyed()) {
       const previous = mainWindow
       mainWindow = null
-      previous.close()
+      closeWindowWithoutPrompt(previous)
     }
 
     await createMainWindow()
@@ -564,7 +612,7 @@ async function returnToLogin() {
     if (mainWindow && !mainWindow.isDestroyed()) {
       const previous = mainWindow
       mainWindow = null
-      previous.close()
+      closeWindowWithoutPrompt(previous)
     }
 
     closeSplash()
@@ -613,6 +661,50 @@ function parseOverlayHex(value) {
   if (raw.length === 3) return `#${raw[0]}${raw[0]}${raw[1]}${raw[1]}${raw[2]}${raw[2]}`.toLowerCase()
   return `#${raw}`.toLowerCase()
 }
+
+ipcMain.on(GET_VERSION_CHANNEL, (event) => {
+  event.returnValue = app.getVersion()
+})
+
+ipcMain.handle(QUIT_CHANNEL, (event) => {
+  const window = senderWindow(event)
+  if (!window) {
+    throw new Error('Unauthorized quit request')
+  }
+  allowMainWindowClose = true
+  closePromptPending = false
+  app.quit()
+})
+
+ipcMain.handle(ALLOW_CLOSE_CHANNEL, (event, reason) => {
+  if (!isFromWindow(event, mainWindow)) {
+    throw new Error('Unauthorized allow-close request')
+  }
+  closePromptPending = false
+  allowMainWindowClose = true
+  if (reason === 'close') {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
+    return
+  }
+  app.quit()
+})
+
+ipcMain.handle(DISMISS_CLOSE_CHANNEL, (event) => {
+  if (!isFromWindow(event, mainWindow)) {
+    throw new Error('Unauthorized dismiss-close request')
+  }
+  closePromptPending = false
+})
+
+ipcMain.handle(SET_TITLE_CHANNEL, (event, title) => {
+  const window = senderWindow(event)
+  if (!window) {
+    throw new Error('Unauthorized window title request')
+  }
+  if (window.isDestroyed()) return
+  const next = typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : 'Factory Simulator'
+  window.setTitle(next)
+})
 
 ipcMain.handle(OVERLAY_CHANNEL, (event, options) => {
   const window = senderWindow(event)
@@ -690,8 +782,48 @@ ipcMain.on(GET_COMPANY_ID_CHANNEL, (event) => {
   event.returnValue = isCompanyId(activeCompanyId) ? activeCompanyId : null
 })
 
+registerProjectIpc({
+  ipcMain,
+  isFromWindow,
+  getMainWindow: () => mainWindow,
+})
+
+function installAppMenu() {
+  // Default Edit menu roles register Ctrl+Z/C/V accelerators that swallow the keys
+  // before the renderer sees them, so canvas undo/copy/paste never run.
+  // registerAccelerator:false keeps the labels but lets the page handle the keys.
+  const isMac = process.platform === 'darwin'
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(isMac ? [{ role: 'appMenu' }] : []),
+    {
+      label: 'File',
+      submenu: [
+        { label: 'Save', accelerator: 'CmdOrCtrl+S', registerAccelerator: false, click: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('simulator:menu-save') } },
+        { type: 'separator' },
+        isMac ? { role: 'close' } : { role: 'quit' },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo', registerAccelerator: false },
+        { role: 'redo', registerAccelerator: false },
+        { type: 'separator' },
+        { role: 'cut', registerAccelerator: false },
+        { role: 'copy', registerAccelerator: false },
+        { role: 'paste', registerAccelerator: false },
+        { role: 'selectAll', registerAccelerator: false },
+      ],
+    },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ]))
+}
+
 app.whenReady().then(() => {
   if (!hasInstanceLock) return
+
+  installAppMenu()
 
   protocol.registerSource('simulator', {
     routes: [{
@@ -707,6 +839,13 @@ app.whenReady().then(() => {
 }).catch((error) => {
   console.error('Failed to initialize the simulator app:', error)
   app.exit(1)
+})
+
+app.on('before-quit', (event) => {
+  if (allowMainWindowClose) return
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  event.preventDefault()
+  requestRendererClose(mainWindow, 'quit')
 })
 
 app.on('window-all-closed', () => {

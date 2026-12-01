@@ -44,7 +44,7 @@ import type { SimulationRenderer } from "@/domain/simulation/SimulationRenderer"
 import { CargoRegistry } from "@/domain/cargo/CargoRegistry";
 import { log } from "@/stores/useLogStore";
 import { ForkliftController, type ForkliftJob, type ForkliftTarget } from "@/domain/amr/ForkliftController";
-import { isForkliftRole } from "@/types/layout";
+import { isForkliftRole, isRailInOutRole } from "@/types/layout";
 import { normalizeForkliftTask } from "@/constants/forkliftTask";
 import { FORKLIFT_CONFIG, FORKLIFT_NAV_RADIUS, FORKLIFT_TRAFFIC, forkliftStop } from "@/constants/forklift";
 import { AMR_COOPERATION } from "@/constants/amr";
@@ -52,7 +52,8 @@ import { AMR_COOPERATION } from "@/constants/amr";
 const ROUTE_CACHE_SIZE = 256;
 import { DOOR_CONFIG } from "@/constants/door";
 import { doorShape, wallSegments } from "@/domain/room/roomWalls";
-import { PALLET_CONVEYOR } from "@/constants/palletConveyor";
+import { PALLET_CONVEYOR, maxPalletsFor } from "@/constants/palletConveyor";
+import { RAIL_IN_OUT_CONVEYOR } from "@/constants/railInOutConveyor";
 import { PalletCycle, type PalletCycleHost } from "@/domain/cycle/PalletCycle";
 import type { CycleBody } from "@/domain/cycle/CycleVehicle";
 import { AMR_DECK, ROLLER_DECK } from "@/constants/cycle";
@@ -402,6 +403,11 @@ export class FactorySimulator {
     ({ objects, getSettings } = withStopPoints(objects, getSettings, links));
     // No unload dock needed: AMRs stop at a reachable free pose next to the depalletizing robot itself.
     ({ objects, getSettings } = withRobotStops(objects, getSettings));
+    const settings0 = getSettings();
+    objects = objects.map((o) => {
+      if (o.kind !== "conveyor" || (o.conveyorLength && o.conveyorLength > 0) || !isRailInOutRole(settings0[o.id]?.conveyorRole)) return o;
+      return { ...o, conveyorLength: RAIL_IN_OUT_CONVEYOR.defaultLength };
+    });
     this.layoutObjects = objects;
     this.links = new LinkIndex(remapStopLinks(links, objects));
     this.rackRandom = mulberry32(sceneSeed(objects));
@@ -2559,7 +2565,7 @@ export class FactorySimulator {
   }
   private outboundBusy(belt: SceneEquipment) {
     const on = this.rolling.filter((r) => r.belt.id === belt.id);
-    return on.length >= PALLET_CONVEYOR.maxPallets || on.some((r) => r.distance < PALLET_CONVEYOR.palletGap);
+    return on.length >= maxPalletsFor(beltLength(belt)) || on.some((r) => r.distance < PALLET_CONVEYOR.palletGap);
   }
   /** Pallets roll off the AMR onto the outbound belt, queue with a gap and leave at its end (출하). */
   private advanceOutbound(dt: number, settings: Record<string, EquipmentSettings>) {

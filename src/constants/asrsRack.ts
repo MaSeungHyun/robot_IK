@@ -32,8 +32,10 @@ export const ASRS_DEFAULTS = {
   deckThickness: 0.025,
   deckClearance: 0.003,
   deckInset: 0.04,
-  /** 끝면(±Z)에 붙는 라인 표시 간판. 너비는 끝면 전체(프레임 폭), 높이는 뚜껑 상단에서 아래로 (약 0.7 * levelPitch). */
-  signHeight: 1.05,
+  /** 끝면(±Z)에 붙는 세로형 라인 표시 간판. 너비는 끝면 전체(랙 깊이), 상단은 뚜껑보다 signTopGap 만큼 아래. 높이는 너비보다 길게 잡는다. */
+  signWidth: 0.62,
+  signHeight: 1.2,
+  signTopGap: 0.22,
   signThickness: 0.03,
   signOffset: 0.003,
   /** 은색 금속 (스테인리스/아연도금): 높은 metalness, 낮은~중간 roughness. */

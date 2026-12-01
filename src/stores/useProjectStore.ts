@@ -1,0 +1,348 @@
+import { create } from "zustand";
+import { filterCatalogTemplates } from "@/constants/companyCatalogs";
+import { SCENE_TEMPLATES } from "@/constants/sceneTemplates";
+import { isProjectApiAvailable, projectClient } from "@/domain/project/projectClient";
+import { allowAppWindowClose, dismissAppWindowClose, switchCompanyWindow } from "@/lib/appWindow";
+import { loadTemplateProgressive } from "@/stores/actions/loadTemplate";
+import { buildSceneTemplate } from "@/stores/actions/exportSceneTemplate";
+import { stop } from "@/stores/actions/playback";
+import { useCompanyStore } from "@/stores/useCompanyStore";
+import { useSceneStore } from "@/stores/useSceneStore";
+import { useSimulationStore } from "@/stores/useSimulationStore";
+import type { CompanyId } from "@/types/company";
+import type { ProjectSummary } from "@/types/project";
+import type { SceneTemplate } from "@/types/sceneTemplate";
+
+export const BLANK_TEMPLATE_ID = "blank";
+
+/** 저장하지 않은 채로 프로젝트를 떠나려는 동작. */
+export type LeaveAction = "browse" | "create" | "open" | "switchCompany" | "quit" | "closeWindow";
+
+export function blankSceneTemplate(name = "빈 프로젝트"): SceneTemplate {
+  return { id: BLANK_TEMPLATE_ID, name, description: "장비가 없는 빈 장면입니다.", equipment: [] };
+}
+
+function templatesForCompany(companyId: CompanyId | null): SceneTemplate[] {
+  if (!companyId) return [...SCENE_TEMPLATES];
+  const catalog = useCompanyStore.getState().catalog;
+  return catalog ? filterCatalogTemplates(catalog) : [...SCENE_TEMPLATES];
+}
+
+function applyScene(scene: SceneTemplate) {
+  loadTemplateProgressive(scene);
+}
+
+interface ProjectState {
+  available: boolean;
+  browsing: boolean;
+  ready: boolean;
+  current: ProjectSummary | null;
+  dirty: boolean;
+  projects: ProjectSummary[];
+  recents: ProjectSummary[];
+  root: string | null;
+  projectsDir: string | null;
+  error: string | null;
+  busy: boolean;
+  lastSavedAt: string | null;
+  creating: boolean;
+  leavePrompt: LeaveAction | null;
+  setBrowsing: (browsing: boolean) => void;
+  setDirty: (dirty: boolean) => void;
+  clearError: () => void;
+  bootstrap: () => Promise<void>;
+  refresh: () => Promise<void>;
+  createProject: (name: string, template: SceneTemplate | null, directory?: string) => Promise<boolean>;
+  openProject: (projectPath: string) => Promise<boolean>;
+  pickProject: () => Promise<boolean>;
+  saveProject: () => Promise<boolean>;
+  revealProject: (projectPath?: string) => Promise<boolean>;
+  revealRoot: () => Promise<boolean>;
+  chooseLocation: () => Promise<string | null>;
+  deleteProject: (projectPath: string) => Promise<boolean>;
+  renameProject: (projectPath: string, name: string) => Promise<boolean>;
+  closeToBrowser: () => void;
+  openCreateDialog: () => void;
+  closeCreateDialog: () => void;
+  requestLeave: (action: LeaveAction, projectPath?: string) => void;
+  confirmLeaveSave: () => Promise<void>;
+  confirmLeaveDiscard: () => Promise<void>;
+  cancelLeave: () => void;
+}
+
+/** 프로젝트 목록으로 돌아가기 전에 재생을 멈추고 장면·시뮬을 비운다. */
+function resetClosedProject() {
+  if (!useSceneStore.getState().editing) stop();
+  useSimulationStore.getState().reset();
+  useSceneStore.getState().clear();
+}
+
+export const useProjectStore = create<ProjectState>((set, get) => {
+  let pendingLeavePath: string | null = null;
+
+  function hasUnsavedChanges() {
+    const { current, dirty } = get();
+    return Boolean(current && dirty);
+  }
+
+  function finalizeCloseToBrowser() {
+    resetClosedProject();
+    pendingLeavePath = null;
+    set({ current: null, dirty: false, browsing: true, lastSavedAt: null, error: null, leavePrompt: null });
+  }
+
+  async function performLeave(action: LeaveAction) {
+    const projectPath = pendingLeavePath;
+    pendingLeavePath = null;
+    switch (action) {
+      case "browse":
+        finalizeCloseToBrowser();
+        return;
+      case "create":
+        set({ creating: true, error: null });
+        return;
+      case "open":
+        if (projectPath) {
+          await get().openProject(projectPath);
+        } else {
+          await get().pickProject();
+        }
+        return;
+      case "switchCompany":
+        finalizeCloseToBrowser();
+        if (switchCompanyWindow()) return;
+        useCompanyStore.getState().clearCompany();
+        return;
+      case "closeWindow":
+        allowAppWindowClose("close");
+        return;
+      case "quit":
+        allowAppWindowClose("quit");
+        return;
+    }
+  }
+
+  return {
+  available: isProjectApiAvailable(),
+  browsing: isProjectApiAvailable(),
+  ready: false,
+  current: null,
+  dirty: false,
+  projects: [],
+  recents: [],
+  root: null,
+  projectsDir: null,
+  error: null,
+  busy: false,
+  lastSavedAt: null,
+  creating: false,
+  leavePrompt: null,
+  setBrowsing: (browsing) => set({ browsing }),
+  setDirty: (dirty) => set({ dirty }),
+  clearError: () => set({ error: null }),
+  bootstrap: async () => {
+    const client = projectClient();
+    if (!client) {
+      set({ available: false, browsing: false, ready: true });
+      return;
+    }
+    if (get().busy) return;
+    set({ busy: true, error: null, available: true });
+    try {
+      const companyId = useCompanyStore.getState().companyId ?? undefined;
+      await client.migrate({ templates: templatesForCompany(companyId ?? null), companyId });
+      const list = await client.list();
+      set({
+        projects: list.projects,
+        recents: list.recents,
+        root: list.root,
+        projectsDir: list.projectsDir ?? list.root,
+        ready: true,
+        browsing: !get().current,
+        busy: false,
+      });
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error), ready: true, busy: false, browsing: !get().current });
+    }
+  },
+  refresh: async () => {
+    const client = projectClient();
+    if (!client) return;
+    try {
+      const list = await client.list();
+      set({ projects: list.projects, recents: list.recents, root: list.root, projectsDir: list.projectsDir ?? list.root });
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error) });
+    }
+  },
+  createProject: async (name, template, directory) => {
+    const client = projectClient();
+    if (!client) return false;
+    set({ busy: true, error: null });
+    try {
+      const companyId = useCompanyStore.getState().companyId ?? undefined;
+      const created = await client.create({ name, companyId, template, directory });
+      applyScene(created.scene);
+      set({ current: created, browsing: false, dirty: false, lastSavedAt: created.updatedAt, busy: false });
+      await get().refresh();
+      return true;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error), busy: false });
+      return false;
+    }
+  },
+  openProject: async (projectPath) => {
+    const client = projectClient();
+    if (!client) return false;
+    set({ busy: true, error: null });
+    try {
+      const opened = await client.open(projectPath);
+      applyScene(opened.scene);
+      set({ current: opened, browsing: false, dirty: false, lastSavedAt: opened.updatedAt, busy: false });
+      await get().refresh();
+      return true;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error), busy: false });
+      return false;
+    }
+  },
+  pickProject: async () => {
+    const client = projectClient();
+    if (!client) return false;
+    set({ busy: true, error: null });
+    try {
+      const picked = await client.pick();
+      if (!picked) {
+        set({ busy: false });
+        return false;
+      }
+      applyScene(picked.scene);
+      set({ current: picked, browsing: false, dirty: false, lastSavedAt: picked.updatedAt, busy: false });
+      await get().refresh();
+      return true;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error), busy: false });
+      return false;
+    }
+  },
+  saveProject: async () => {
+    const client = projectClient();
+    const current = get().current;
+    if (!client || !current) return false;
+    set({ busy: true, error: null });
+    try {
+      const scene = buildSceneTemplate({
+        id: current.id,
+        name: current.name,
+        description: "프로젝트 장면입니다.",
+      });
+      const saved = await client.save({ path: current.path, scene });
+      set({ current: { ...current, ...saved }, dirty: false, lastSavedAt: saved.updatedAt, busy: false });
+      await get().refresh();
+      return true;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error), busy: false });
+      return false;
+    }
+  },
+  revealProject: async (projectPath) => {
+    const client = projectClient();
+    const target = projectPath ?? get().current?.path;
+    if (!client || !target) return false;
+    try {
+      await client.reveal(target);
+      return true;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
+  },
+  deleteProject: async (projectPath) => {
+    const client = projectClient();
+    if (!client) return false;
+    set({ busy: true, error: null });
+    try {
+      await client.delete(projectPath);
+      const closing = get().current?.path === projectPath;
+      if (closing) finalizeCloseToBrowser();
+      set({ busy: false });
+      await get().refresh();
+      return true;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error), busy: false });
+      return false;
+    }
+  },
+  renameProject: async (projectPath, name) => {
+    const client = projectClient();
+    if (!client) return false;
+    set({ busy: true, error: null });
+    try {
+      const renamed = await client.rename({ path: projectPath, name });
+      const current = get().current;
+      if (current && (current.path === projectPath || current.id === renamed.id)) {
+        set({ current: { ...current, ...renamed } });
+      }
+      set({ busy: false });
+      await get().refresh();
+      return true;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error), busy: false });
+      return false;
+    }
+  },
+  revealRoot: async () => {
+    const client = projectClient();
+    if (!client) return false;
+    try {
+      await client.revealRoot();
+      return true;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
+  },
+  chooseLocation: async () => {
+    const client = projectClient();
+    if (!client) return null;
+    try {
+      return await client.chooseLocation();
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error) });
+      return null;
+    }
+  },
+  openCreateDialog: () => get().requestLeave("create"),
+  closeCreateDialog: () => set({ creating: false }),
+  closeToBrowser: () => get().requestLeave("browse"),
+  requestLeave: (action, projectPath) => {
+    if (get().leavePrompt) return;
+    pendingLeavePath = projectPath ?? null;
+    if (hasUnsavedChanges()) {
+      set({ leavePrompt: action });
+      return;
+    }
+    void performLeave(action);
+  },
+  confirmLeaveSave: async () => {
+    const action = get().leavePrompt;
+    if (!action) return;
+    const saved = await get().saveProject();
+    if (!saved) return;
+    set({ leavePrompt: null });
+    await performLeave(action);
+  },
+  confirmLeaveDiscard: async () => {
+    const action = get().leavePrompt;
+    if (!action) return;
+    set({ leavePrompt: null });
+    await performLeave(action);
+  },
+  cancelLeave: () => {
+    if (!get().leavePrompt) return;
+    pendingLeavePath = null;
+    set({ leavePrompt: null });
+    dismissAppWindowClose();
+  },
+  };
+});

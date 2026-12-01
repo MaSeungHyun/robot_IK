@@ -6,6 +6,7 @@ import { ApplyAllButton } from "@/ui/Hud/object/BulkField";
 import { applyToIds, bulkTargets } from "@/stores/actions/applyEquipmentSettings";
 import { useSceneStore } from "@/stores/useSceneStore";
 import type { EquipmentSettings } from "@/types/layout";
+import { displayArrayLineLabel } from "@/domain/layout/arrayGroup";
 import { TEXT_INFO } from "@/ui/Hud/equipment/details/_components/settingInfo";
 import { DETAIL_INPUT_CLASS_NAME } from "@/ui/Hud/equipment/details/styles";
 
@@ -23,7 +24,7 @@ type Props = {
 export default function EquipmentTextSetting({ id, field, label, placeholder, maxLength = 32 }: Props) {
   const ids = useSceneStore(useShallow((state) => bulkTargets(state, id)));
   const kind = useSceneStore((state) => state.objects.find((o) => o.id === id)?.kind);
-  const joined = useSceneStore((state) => ids.map((target) => state.settings[target]?.[field] ?? "").join("\u0001"));
+  const joined = useSceneStore((state) => ids.map((target) => (field === "lineLabel" ? displayArrayLineLabel(target, state.objects, state.settings) : (state.settings[target]?.[field] ?? ""))).join("\u0001"));
   const list = joined.split("\u0001");
   const value = list[list.length - 1] ?? "";
   const mixed = list.some((entry) => entry !== value);

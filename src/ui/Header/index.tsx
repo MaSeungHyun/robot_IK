@@ -8,17 +8,14 @@ import ViewToggles from "@/ui/Header/ViewToggles";
 import AutoLayoutToggle from "@/ui/Header/AutoLayoutToggle";
 import WalkModeButton from "@/viewport/walk/WalkModeButton";
 import logo from "@/assets/images/logo_grapicar@2x.png";
-import { CompanyLogo } from "@/components/icons/companyLogos";
 import { cn } from "@/lib/style";
 import { isElectron } from "@/lib/isElectron";
-import { isMacAppWindow, switchCompanyWindow, syncTitleBarOverlay } from "@/lib/appWindow";
+import { switchCompanyWindow, syncTitleBarOverlay } from "@/lib/appWindow";
 import { useEffect } from "react";
 import { useCompanyStore } from "@/stores/useCompanyStore";
-import type { CompanyCatalog } from "@/types/company";
 
 export default function Header() {
   const electron = isElectron();
-  const mac = electron && isMacAppWindow();
 
   useEffect(() => {
     if (electron) syncTitleBarOverlay();
@@ -26,15 +23,15 @@ export default function Header() {
 
   return (
     <header
-      aria-label="애플리케이션 헤더"
+      aria-label={electron ? "편집 도구 모음" : "애플리케이션 헤더"}
       className={cn(
         "pointer-events-auto relative grid w-full shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-brand-primary/10 text-text-primary",
         electron
-          ? cn("electron-window-header bg-bg-primary", mac && "electron-window-header-mac")
+          ? "h-10 px-2 bg-bg-primary"
           : "h-10 px-2 max-lg:h-auto max-lg:min-h-10 max-lg:grid-cols-2 max-lg:py-2 bg-bg-primary/85 backdrop-blur-sm",
       )}
     >
-      <Logo />
+      {electron ? <div /> : <Logo />}
       <div className="flex min-w-0 flex-nowrap items-center justify-center">
         <PlaybackControls />
       </div>
@@ -59,7 +56,6 @@ export default function Header() {
 function Logo() {
   const electron = isElectron();
   const catalog = useCompanyStore((state) => state.catalog);
-  const showCompanyMark = catalog != null && catalog.id !== "grapicar";
 
   return (
     <div className="flex min-w-0 items-center gap-2.5">
@@ -74,46 +70,16 @@ function Logo() {
         <p className="min-w-0 truncate text-sm font-semibold tracking-wide">
           <img
             src={logo}
-            alt="Grapicar Twin Studio"
+            alt="Factory Simulator"
             className={cn(
               "relative -left-3 h-8",
               electron && "max-h-[calc(var(--titlebar-height)-4px)] object-contain object-left",
             )}
           />
         </p>
-        {showCompanyMark && (
-          <div className="relative -left-3 flex min-w-0 items-center gap-2">
-            <span aria-hidden className="h-4 w-px shrink-0 bg-white/25" />
-            <CompanyMark catalog={catalog} electron={electron} />
-          </div>
-        )}
       </div>
-      <CompanySession />
+      {catalog ? <CompanySession /> : null}
     </div>
-  );
-}
-
-function CompanyMark({
-  catalog,
-  electron,
-}: {
-  catalog: CompanyCatalog;
-  electron: boolean;
-}) {
-  const markClass = cn(
-    "h-7 w-auto shrink-0 object-contain object-left",
-    electron && "max-h-[calc(var(--titlebar-height)-10px)]",
-  );
-
-  // 전용 로고는 로그인 화면과 같은 CompanyLogo 에셋을 쓴다.
-  if (catalog.id === "hyundai-wia") {
-    return <CompanyLogo companyId={catalog.id} className={markClass} />;
-  }
-
-  return (
-    <span className={cn("min-w-0 truncate text-[13px] font-semibold tracking-wide text-text-primary", markClass)}>
-      {catalog.name}
-    </span>
   );
 }
 

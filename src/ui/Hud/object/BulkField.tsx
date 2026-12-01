@@ -9,6 +9,7 @@ import {
 import NumberField from "@/components/NumberField";
 import type { EquipmentKind, EquipmentSettings } from "@/types/layout";
 import { cn } from "@/lib/style";
+import SettingRow from "@/ui/Hud/equipment/details/_components/SettingRow";
 
 /**
  * "일괄" button: applies one field's value to every object of the same kind (one undo step) and
@@ -99,7 +100,14 @@ export function BulkNumber({
   if (!Number.isFinite(value)) return null;
   const mixed = list.some((entry) => entry !== value);
   return (
-    <div className={`flex items-end gap-1 ${className ?? ""}`}>
+    <SettingRow className={className} trailing={
+      <ApplyAllButton
+        kind={kind}
+        filter={applyFilter}
+        disabled={field.disabled}
+        patch={(config) => write(value, config)}
+      />
+    }>
       <NumberField
         {...field}
         className="min-w-0 flex-1"
@@ -107,12 +115,6 @@ export function BulkNumber({
         mixed={mixed}
         onCommit={(next) => applyToIds(ids, (config) => write(next, config))}
       />
-      <ApplyAllButton
-        kind={kind}
-        filter={applyFilter}
-        disabled={field.disabled}
-        patch={(config) => write(value, config)}
-      />
-    </div>
+    </SettingRow>
   );
 }

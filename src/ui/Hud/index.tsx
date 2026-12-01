@@ -17,22 +17,32 @@ import DashboardDialog from "@/ui/Hud/dashboard/full/DashboardDialog";
 import AutoLayoutPanel from "@/ui/Hud/autoLayout/AutoLayoutPanel";
 import { useAutoLayoutStore } from "@/stores/useAutoLayoutStore";
 import Footer from "@/ui/Footer";
+import EditorAppToolbar from "@/ui/project/EditorAppToolbar";
+import { useProjectStore } from "@/stores/useProjectStore";
+import { isElectron } from "@/lib/isElectron";
+import { cn } from "@/lib/style";
 
 export default function Hud() {
   const editing = useSceneStore((state) => state.editing);
   const selected = useSceneStore((state) => state.selected);
   const inspectorTab = useHudStore((state) => state.inspectorTab);
   const autoLayoutOpen = useAutoLayoutStore((state) => state.open);
+  const browsing = useProjectStore((state) => state.browsing);
   const showEditor = editing;
   const showInspector = !showEditor && inspectorTab !== null;
+  const electron = isElectron();
+  const showAppToolbar = electron && !browsing;
   useEditorShortcuts(showEditor);
 
   return (
     <section
       aria-label="시뮬레이션 HUD"
-      className="pointer-events-none absolute inset-0 z-40 flex flex-col overflow-hidden [&_.simulation-panel]:pointer-events-auto"
+      className={cn(
+        "pointer-events-none absolute inset-0 z-40 flex flex-col overflow-hidden [&_.simulation-panel]:pointer-events-auto",
+        electron && "electron-hud-offset",
+      )}
     >
-      <Header />
+      {showAppToolbar ? <EditorAppToolbar /> : electron ? null : <Header />}
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div className="shadow" />

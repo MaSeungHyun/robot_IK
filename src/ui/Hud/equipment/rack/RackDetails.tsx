@@ -17,7 +17,6 @@ import { slotsOf } from "@/domain/rack/rackLayout";
 import { RACK_M_MODEL } from "@/constants/cycle";
 import { ASRS_DEFAULTS } from "@/constants/asrsRack";
 import RackSlotGrid from "@/ui/Hud/equipment/rack/RackSlotGrid";
-import RackArraySection from "@/ui/Hud/equipment/rack/RackArraySection";
 
 export default function RackDetails({ object }: EquipmentDetailProps) {
   const enabled = useSceneStore((state) => state.settings[object.id]?.enabled);
@@ -40,7 +39,6 @@ export default function RackDetails({ object }: EquipmentDetailProps) {
       ]} />
     } settings={
       <>
-        <RackArraySection object={object} />
         <DetailSection title="랙 설정">
         <EquipmentChoiceSetting
           id={object.id}
@@ -55,9 +53,9 @@ export default function RackDetails({ object }: EquipmentDetailProps) {
         />
         {asrs && (
           <>
-            <EquipmentNumberSetting id={object.id} field="asrsBays" label="bay 수 (Z 방향)" min={ASRS_DEFAULTS.limits.bays[0]} max={ASRS_DEFAULTS.limits.bays[1]} integer />
+            <EquipmentNumberSetting id={object.id} field="asrsBays" label="칸 수" min={ASRS_DEFAULTS.limits.bays[0]} max={ASRS_DEFAULTS.limits.bays[1]} integer />
             <EquipmentNumberSetting id={object.id} field="asrsLevels" label="단 수" min={ASRS_DEFAULTS.limits.levels[0]} max={ASRS_DEFAULTS.limits.levels[1]} integer />
-            <EquipmentNumberSetting id={object.id} field="asrsDepth" label="깊이 (1 = 단일, 2 = 2-deep)" min={1} max={2} integer />
+            <EquipmentNumberSetting id={object.id} field="asrsDepth" label="깊이" min={1} max={4} integer />
             <label className="mt-2 flex items-center gap-2 text-xs text-text-secondary">
               <Checkbox
                 label="라인 표시"
