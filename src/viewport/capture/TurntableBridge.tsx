@@ -11,7 +11,7 @@ import { isWebGPURenderer } from "@/viewport/renderer/createRenderer";
 /** 지붕 트러스 아래에서 장면을 잘라, 위에서 내려다볼 때 지붕이 설비를 가리지 않게 한다. */
 const ROOF_CUT_HEIGHT = FACTORY_ROOM.defaultWallHeight - FACTORY_ROOM.girderDepth - 0.2;
 
-const { frames, width, height, elevation, startAzimuth, fov, margin, quality, maxBytes } = PROJECT_TURNTABLE;
+const { frames, width, height, elevation, startAzimuth, fov, margin, distanceScale, quality, maxBytes } = PROJECT_TURNTABLE;
 
 /**
  * 프로젝트를 저장할 때 사용자 카메라는 건드리지 않고, 별도 카메라로 장면 전체가 보이게 잡아
@@ -43,7 +43,7 @@ export default function TurntableBridge() {
       }
       const center = new Vector3((minX + maxX) / 2, 0.8, (minZ + maxZ) / 2);
       const radius = Math.hypot(maxX - minX, maxZ - minZ) / 2 + margin;
-      const distance = (radius / Math.sin((fov * Math.PI) / 360)) * 1.05;
+      const distance = (radius / Math.sin((fov * Math.PI) / 360)) * distanceScale;
 
       const sheet = document.createElement("canvas");
       sheet.width = width * frames;

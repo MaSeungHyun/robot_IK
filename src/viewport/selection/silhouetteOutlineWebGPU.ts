@@ -7,6 +7,8 @@ import {
   FloatType,
   Group,
   HalfFloatType,
+  InstancedMesh,
+  Matrix4,
   NearestFilter,
   NoBlending,
   NormalBlending,
@@ -370,6 +372,10 @@ export function createWebGPUOutline(opts: {
       const warmMesh = new Mesh(standIn, maskMaterial);
       warmMesh.frustumCulled = false;
       signatureGroup.add(warmMesh);
+      const warmInstanced = new InstancedMesh(standIn, maskMaterial, 1);
+      warmInstanced.frustumCulled = false;
+      warmInstanced.setMatrixAt(0, new Matrix4());
+      signatureGroup.add(warmInstanced);
     });
   }
 

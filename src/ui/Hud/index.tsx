@@ -4,7 +4,6 @@ import useEditorShortcuts from "@/hooks/useEditorShortcuts";
 import ObjectPropertiesPanel from "@/ui/Hud/object/ObjectPropertiesPanel";
 import LoadingOverlay from "@/ui/Hud/LoadingOverlay";
 import Header from "@/ui/Header/index";
-import PlacementErrors from "@/ui/Hud/asset/PlacementErrors";
 import InspectorPanel from "@/ui/Hud/inspector/InspectorPanel";
 import PanelColumn from "@/ui/Hud/_components/PanelColumn";
 import FloorDrawingGuide from "@/ui/Hud/asset/FloorDrawingGuide";
@@ -48,11 +47,6 @@ export default function Hud() {
         {showEditor && <AssetRail />}
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden max-sm:flex-col">
           {showEditor && <EditorToolbar />}
-          {showEditor && (
-            <PanelColumn className="bottom-1 left-2">
-              <PlacementErrors />
-            </PanelColumn>
-          )}
           {showEditor && autoLayoutOpen && (
             <PanelColumn right>
               <AutoLayoutPanel />
@@ -68,7 +62,7 @@ export default function Hud() {
               <InspectorPanel />
             </PanelColumn>
           )}
-          {/* Edit mode owns the left side (AssetRail / placement errors); the line overview shows only outside it. */}
+          {/* Edit mode owns the left side (AssetRail); the line overview shows only outside it. */}
           {!showEditor && <LineOverviewPanel />}
           <LoadingOverlay />
           <TrackingOverlay />

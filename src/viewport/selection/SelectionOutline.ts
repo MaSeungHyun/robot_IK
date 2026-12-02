@@ -1,9 +1,11 @@
 import {
   BufferGeometry,
   Color,
+  DynamicDrawUsage,
   Group,
   InstancedMesh,
   Mesh,
+  MeshBasicMaterial,
   Scene,
   SkinnedMesh,
   type ColorRepresentation,
@@ -84,6 +86,12 @@ export class SelectionOutline {
   private selectedRoots: Object3D[] = [];
   private proxies = new Map<Mesh, Mesh>();
   /**
+   * One InstancedMesh per source geometry for SceneInstances-batched meshes (array/group
+   * members share geometry). Avoids creating a proxy Mesh — and a WebGPU render object —
+   * for every selected piece.
+   */
+  private batches = new Map<BufferGeometry, { proxy: InstancedMesh; sources: Mesh[]; capacity: number }>();
+  /**
    * Proxy geometry per source geometry, kept across deselect / reselect so selecting again does not clone
    * and upload the buffers anew. Freed when the source geometry is disposed, or with this outline.
    */
@@ -108,7 +116,10 @@ export class SelectionOutline {
   }
 
   get active() {
-    return this.selected !== null && this.proxies.size > 0;
+    if (this.selected === null) return false;
+    for (const proxy of this.proxies.values()) if (proxy.visible) return true;
+    for (const batch of this.batches.values()) if (batch.proxy.visible) return true;
+    return false;
   }
 
   /** Mask / composite materials, for the startup program warm-up. */
@@ -120,20 +131,25 @@ export class SelectionOutline {
   sync(instances: SceneInstances, ids: readonly string[], _resolution: Vector2) {
     const key = ids.length ? ids.join("|") : null;
     if (key !== this.selected) {
-      this.clear();
+      // Keep proxies in the mask scene (hidden). Recreating them on every group
+      // select would rebuild WebGPU render objects and hitch even when geometries
+      // are already cached.
       this.selected = key;
       this.directAge = 0;
       this.directInterval = 0;
       this.selectedRoots = [];
     }
-    if (!key) return;
+    this.hideProxies();
+    if (!key) {
+      this.evictOrphans();
+      return;
+    }
 
     let top: Object3D = instances.root;
     while (top.parent) top = top.parent;
     this.sceneRoot = top;
 
-    for (const proxy of this.proxies.values()) proxy.visible = false;
-    instances.forEachSelected(ids, this.add);
+    instances.forEachSelectedGeometry(ids, this.addBatch);
     // Full-scene find is periodic (late-loaded meshes). Visibility under the selected
     // roots is re-collected every frame so pool tiles that turn visible mid-drag join the mask.
     if (++this.directAge > this.directInterval) {
@@ -145,12 +161,7 @@ export class SelectionOutline {
       this.collectDirect(ids, false);
     }
     for (const mesh of this.direct) if (mesh.visible && mesh.parent) this.add(mesh);
-    for (const [source, proxy] of this.proxies)
-      if (!proxy.visible) {
-        // Geometry stays cached in `geometries` (shared with later selections).
-        proxy.removeFromParent();
-        this.proxies.delete(source);
-      }
+    this.evictOrphans();
   }
 
   /** Copy world matrices (and morph weights) just before the mask pass. */
@@ -163,10 +174,19 @@ export class SelectionOutline {
       const to = proxy.morphTargetInfluences;
       if (from && to) for (let i = 0; i < from.length && i < to.length; i++) to[i] = from[i];
     }
+    for (const batch of this.batches.values()) {
+      if (!batch.proxy.visible) continue;
+      batch.proxy.matrix.identity();
+      batch.proxy.matrixWorld.identity();
+      batch.proxy.count = batch.sources.length;
+      for (let i = 0; i < batch.sources.length; i++) batch.proxy.setMatrixAt(i, batch.sources[i].matrixWorld);
+      batch.proxy.instanceMatrix.needsUpdate = true;
+    }
   }
 
   applyMaskMaterial(material: Mesh["material"]) {
     for (const proxy of this.proxies.values()) proxy.material = material;
+    for (const batch of this.batches.values()) batch.proxy.material = material;
   }
 
   /**
@@ -228,9 +248,58 @@ export class SelectionOutline {
       proxy = createProxy(source, this.proxyGeometry(source.geometry));
       this.proxies.set(source, proxy);
       this.maskScene.add(proxy);
+    } else if (!proxy.parent) {
+      this.maskScene.add(proxy);
     }
     proxy.visible = true;
   };
+
+  private addBatch = (geometry: BufferGeometry, sources: Mesh[]) => {
+    const usable = sources.filter(isOutlineSource);
+    if (!usable.length) return;
+    let batch = this.batches.get(geometry);
+    if (!batch || batch.capacity < usable.length) {
+      const capacity = 2 ** Math.ceil(Math.log2(Math.max(16, usable.length)));
+      if (batch) {
+        batch.proxy.removeFromParent();
+        batch.proxy.dispose();
+      }
+      const proxy = new InstancedMesh(this.proxyGeometry(geometry), maskPlaceholder(), capacity);
+      proxy.instanceMatrix.setUsage(DynamicDrawUsage);
+      proxy.matrixAutoUpdate = false;
+      proxy.matrixWorldAutoUpdate = false;
+      proxy.frustumCulled = false;
+      proxy.castShadow = false;
+      proxy.receiveShadow = false;
+      proxy.raycast = () => {};
+      this.maskScene.add(proxy);
+      batch = { proxy, sources: usable, capacity };
+      this.batches.set(geometry, batch);
+    } else {
+      batch.sources = usable;
+      if (!batch.proxy.parent) this.maskScene.add(batch.proxy);
+    }
+    batch.proxy.count = usable.length;
+    batch.proxy.visible = true;
+  };
+
+  private hideProxies() {
+    for (const proxy of this.proxies.values()) proxy.visible = false;
+    for (const batch of this.batches.values()) {
+      batch.proxy.visible = false;
+      batch.proxy.count = 0;
+      batch.sources = [];
+    }
+  }
+
+  /** Drop proxies whose source mesh has left the scene; keep hidden ones for the next select. */
+  private evictOrphans() {
+    for (const [source, proxy] of this.proxies) {
+      if (source.parent) continue;
+      proxy.removeFromParent();
+      this.proxies.delete(source);
+    }
+  }
 
   private proxyGeometry(source: BufferGeometry) {
     let copy = this.geometries.get(source);
@@ -249,13 +318,24 @@ export class SelectionOutline {
     source.removeEventListener("dispose", this.onSourceDispose);
     this.geometries.get(source)?.dispose();
     this.geometries.delete(source);
+    const batch = this.batches.get(source);
+    if (batch) {
+      batch.proxy.removeFromParent();
+      batch.proxy.dispose();
+      this.batches.delete(source);
+    }
   };
 
-  /** Drop the proxies (selection changed); their cached geometries are kept for the next selection. */
+  /** Drop every proxy. Cached geometries stay unless `dispose()` runs. */
   private clear() {
     for (const proxy of this.proxies.values()) proxy.removeFromParent();
+    for (const batch of this.batches.values()) {
+      batch.proxy.removeFromParent();
+      batch.proxy.dispose();
+    }
     this.maskScene.clear();
     this.proxies.clear();
+    this.batches.clear();
   }
 
   /** 등록 해제 + 프록시 정리. 이후 attach() 로 다시 등록할 수 있다. */
@@ -271,6 +351,13 @@ export class SelectionOutline {
     }
     this.geometries.clear();
   }
+}
+
+const placeholderMaterial = new MeshBasicMaterial();
+placeholderMaterial.name = "SelectionOutline.placeholder";
+
+function maskPlaceholder() {
+  return placeholderMaterial;
 }
 
 function isInstanced(mesh: Mesh): mesh is InstancedMesh {

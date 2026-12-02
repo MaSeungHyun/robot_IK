@@ -76,16 +76,16 @@ export default function Footer() {
       <div className="flex min-w-0 shrink-0 items-center gap-2.5 text-[11px] tabular-nums">
         {projectName && (
           <>
-            <span className="flex min-w-0 items-center gap-1 text-text-primary" title={projectName}>
+            <span className="flex min-w-0 items-center gap-1 text-text-primary" title={`${projectName} ${projectDirty ? "저장하지 않은 상태" : ""}`}>
               <span className="max-w-48 truncate">{projectName}</span>
               {projectDirty && (
-                <span className="size-1.5 shrink-0 rounded-full bg-text-secondary" aria-label="저장되지 않은 변경 사항" />
+                <span className="shrink-0" aria-label="저장되지 않은 변경 사항">- 수정됨</span>
               )}
             </span>
             <span className="h-3 w-px bg-white/10" aria-hidden />
           </>
         )}
-        <span className="whitespace-nowrap">
+        <span className="whitespace-nowrap font-bold text-info">
           {renderer === "webgpu" ? "WebGPU" : renderer === "webgl" ? "WebGL" : "렌더러"}
         </span>
         <span className="h-3 w-px bg-white/10" aria-hidden />

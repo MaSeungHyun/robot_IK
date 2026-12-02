@@ -36,8 +36,7 @@ const railButton =
   "flex size-10 shrink-0 items-center justify-center rounded-md text-text-secondary outline-none transition hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-brand-primary";
 /** 로그 패널 폭: 로그 한 줄(시간·레벨·메시지)이 줄바꿈 없이 보이도록 넓게, 화면이 좁으면 뷰포트 안으로 제한 */
 const LOG_PANEL_WIDTH_CLASS = "w-[720px] max-w-[calc(100vw-6rem)]";
-/** In-flow beside the icon rail so the flyout does not overlay the viewport's left side
- *  (PlacementErrors in PanelColumn at left-2, and the 3D view). */
+/** In-flow beside the icon rail so the flyout does not overlay the viewport's left side. */
 const flyout =
   "simulation-panel relative my-2 ml-2 min-h-0 max-h-[calc(100%-1rem)] overflow-y-auto [scrollbar-gutter:stable] scrollbar-thin rounded-md border border-brand-primary/20 bg-bg-primary/95 py-3 pl-3 pr-1.5 shadow-2xl backdrop-blur-md";
 

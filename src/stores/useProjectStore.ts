@@ -33,7 +33,7 @@ function templatesForCompany(companyId: CompanyId | null): SceneTemplate[] {
 }
 
 function applyScene(scene: SceneTemplate) {
-  // 저장된 프로젝트는 연결·배치 검증에 걸려도 열린다. 문제는 배치 오류 패널에 보이고 고치면 재생할 수 있다.
+  // 저장된 프로젝트는 연결·배치 검증에 걸려도 열린다. 문제는 로그 경고로 남고, 고치면 재생할 수 있다.
   loadTemplateProgressive(scene, { lenient: true });
 }
 

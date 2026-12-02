@@ -18,7 +18,7 @@ import type { SceneTemplate, TemplateCamera, TemplateLighting, TemplateProp } fr
 import { placementDefaults } from "@/constants/equipmentDefaults";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
 import { DEFAULT_BELT_SPEED, migrateSettings, unrealisticWarning } from "@/domain/simulation/equipmentSpeeds";
-import { log } from "@/stores/useLogStore";
+import { log, useLogStore } from "@/stores/useLogStore";
 import { LINK_RULES, linkTypeFor, type LinkType, type SceneLink } from "@/types/links";
 import { isSceneLinkAllowed, pruneInvalidLinks } from "@/domain/layout/linkConstraints";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
@@ -155,7 +155,7 @@ interface SceneState{
   /** Shuttle AMR '팔레트 포함': mounts a new pallet on its deck (on) or removes the mounted one (off); one undo step. */
   setCarriedPallet:(amrId:string,on:boolean)=>void;
   edit:()=>void;complete:()=>void;clear:()=>void;example:()=>void;
-  /** lenient: 저장된 프로젝트처럼 배치 검증에 걸려도 장면을 올리고, 오류는 배치 오류 패널에 남긴다 (재생은 편집 상태에서 막힌다). */
+  /** lenient: 저장된 프로젝트처럼 배치 검증에 걸려도 장면을 올리고, 오류는 로그 경고로 남긴다 (재생은 편집 상태에서 막힌다). */
   loadTemplate: (template: SceneTemplate, options?: { lenient?: boolean }) => boolean;
   /** GLB props of the last loaded template (static decor, not part of undo history); cleared by clear(). */
   props: readonly TemplateProp[];
@@ -175,6 +175,12 @@ interface SceneState{
 type SceneSnapshot=Pick<SceneState,"objects"|"settings"|"selected"|"selection"|"nextId"|"links"|"nextLinkId">;
 const snapshot=(state:SceneState):SceneSnapshot=>({objects:state.objects,settings:state.settings,selected:state.selected,selection:state.selection,nextId:state.nextId,links:state.links,nextLinkId:state.nextLinkId});
 const history=(state:SceneState)=>state.editing?{past:[...state.past,snapshot(state)].slice(-EDITOR_HISTORY_LIMIT),future:[]}:{};
+/** Log validateScene issues as warnings; skip messages already in the log (repeat PLAY). */
+function logSceneValidationWarnings(errors:string[]){
+  if(!errors.length)return;
+  const logged=new Set(useLogStore.getState().entries.filter((entry)=>entry.level==="warning").map((entry)=>entry.message));
+  for(const message of errors)if(!logged.has(message))log("warning",message);
+}
 /** Snapshot taken at the start of an end-handle drag so preview updates are not undo steps. */
 let spanDragBase: SceneState | null = null;
 export const useSceneStore=create<SceneState>((set,get)=>({
@@ -584,7 +590,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   },
   remove:id=>{if(!get().editing||!get().settings[id])return;set(state=>{const gone=new Set([id]);expandRemovedArrayIds(state.objects,state.settings,gone);for(const pallet of mountedPallets(state.objects,state.settings,gone))gone.add(pallet.id);const removed=[...gone].flatMap(removedId=>{const group=state.settings[removedId]?.arrayGroup;return group?[{id:removedId,group}]:[];});let next={...state.settings};for(const g of gone){delete next[g];next=releaseMounts(next,g);}const objects=state.objects.filter(object=>!gone.has(object.id));next=afterArrayMembersRemoved(objects,next,removed);return {...history(state),objects,links:state.links.filter(link=>!gone.has(link.from)&&!gone.has(link.to)),settings:next,selected:state.selected&&gone.has(state.selected)?null:state.selected,selection:state.selection.filter(s=>!gone.has(s)),errors:[]};});},
   edit:()=>{if(get().editing)return;useSimulationStore.getState().reset();set({editing:true,errors:[],inspected:null});},
-  complete:()=>{const state=get(),errors=validateScene(state.objects,state.settings,state.links);if(!errors.length)useSimulationStore.getState().reset();set({errors,editing:errors.length>0,pending:null,inspected:null});},
+  complete:()=>{const state=get(),errors=validateScene(state.objects,state.settings,state.links);if(!errors.length)useSimulationStore.getState().reset();else logSceneValidationWarnings(errors);set({errors,editing:errors.length>0,pending:null,inspected:null});},
   clear:()=>{if(!get().editing)useSimulationStore.getState().reset();set({...history(get()),props:[],lighting:null,camera:null,demo:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:useViewportSettingsStore.getState().autoConnect,selected:null,pending:null,editing:true,errors:[]});},
   loadTemplate: (source, options) => {
     const state = get();
@@ -624,6 +630,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       links.push({ id: `L-${String(links.length + 1).padStart(3, "0")}`, ...candidate });
     }
     const errors = validateScene(objects, configs, links);
+    if (errors.length) logSceneValidationWarnings(errors);
     if (errors.length && !options?.lenient) { set({ errors }); return false; }
     useLinkModeStore.getState().setSource(null);
     set({ ...history(state), props: template.props ?? [], lighting: template.lighting ?? null, camera: template.camera ?? null, demo: template.demo ?? null, objects, settings: configs, links, nextLinkId: links.length + 1, autoConnect: template.autoConnect ?? true, selected: null, inspected: null,

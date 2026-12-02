@@ -72,6 +72,12 @@ export class SceneInstances {
       if(list)list.push(entry);else this.selectedIndex.set(id,[entry]);
     }
   }
+  private selectedVisible(entry:Entry){
+    for(let node:Object3D|null=entry.owner;node;node=node.parent){
+      if(!node.visible&&!this.sources.has(node))return false;
+    }
+    return true;
+  }
   /**
    * `ids`: one scene/box id, or every selected id. Looks up an owner index so a multi-select
    * is O(selected meshes), not O(selected ids x every instanced mesh in the scene).
@@ -82,14 +88,27 @@ export class SceneInstances {
     for(const id of list){
       const entries=this.selectedIndex.get(id);
       if(!entries)continue;
+      for(const entry of entries)if(this.selectedVisible(entry))visit(entry.node);
+    }
+  }
+  /**
+   * Selected instanced sources grouped by geometry, so an outline can draw one InstancedMesh
+   * per unique mesh instead of one proxy per equipment piece.
+   */
+  forEachSelectedGeometry(ids:string|Iterable<string>,visit:(geometry:BufferGeometry,sources:Mesh[])=>void){
+    this.ensureIndex();
+    const groups=new Map<BufferGeometry,Mesh[]>();
+    const list=typeof ids==="string"?[ids]:ids;
+    for(const id of list){
+      const entries=this.selectedIndex.get(id);
+      if(!entries)continue;
       for(const entry of entries){
-        let visible=true;
-        for(let node:Object3D|null=entry.owner;node;node=node.parent){
-          if(!node.visible&&!this.sources.has(node)){visible=false;break;}
-        }
-        if(visible)visit(entry.node);
+        if(!this.selectedVisible(entry))continue;
+        const group=groups.get(entry.geometry);
+        if(group)group.push(entry.node);else groups.set(entry.geometry,[entry.node]);
       }
     }
+    for(const [geometry,sources] of groups)visit(geometry,sources);
   }
   /** `staticShadow`: static baked-shadow model (no cast, no receive); remembered on the owner for LOD rebatching. */
   register(owner:Object3D,staticShadow=false){

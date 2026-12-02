@@ -23,9 +23,11 @@ export const PROJECT_TURNTABLE = {
   elevation: 35,
   /** 첫 장의 방위각(도) */
   startAzimuth: 45,
-  fov: 35,
-  /** 장면 경계 바깥 여유(m) */
-  margin: 3,
+  fov: 50,
+  /** 장면 경계 바깥 여유(m). 작을수록 가깝게 찍힌다 */
+  margin: 0.8,
+  /** 카메라 거리 배율. 1 이면 장면이 화면에 딱 맞고, 작을수록 더 가까이(일부가 잘릴 수 있음) 찍는다 */
+  distanceScale: 1,
   quality: 0.8,
   /** 스프라이트 파일 상한. electron/projects.cjs 와 같은 1MB. */
   maxBytes: 1024 * 1024,

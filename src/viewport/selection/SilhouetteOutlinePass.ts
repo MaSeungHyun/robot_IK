@@ -9,6 +9,7 @@ import {
   DoubleSide,
   Group,
   HalfFloatType,
+  InstancedMesh,
   Mesh,
   NearestFilter,
   NoBlending,
@@ -470,7 +471,9 @@ export function outlineWarmupRoot(material: Material) {
   skinned.bind(new Skeleton([bone]));
   const morph = new Mesh(warmupMorphGeometry(), material);
   morph.morphTargetInfluences = [0];
-  root.add(new Mesh(new BoxGeometry(), material), new Mesh(warmupBareGeometry(), material), skinned, morph);
+  const instanced = new InstancedMesh(new BoxGeometry(), material, 1);
+  instanced.frustumCulled = false;
+  root.add(new Mesh(new BoxGeometry(), material), new Mesh(warmupBareGeometry(), material), skinned, morph, instanced);
   outlineWarmupGroup = root;
   outlineWarmupKeep.push(root, bone);
   return root;
