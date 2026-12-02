@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { useSceneStore } from "@/stores/useSceneStore";
+import type { AssetRailGroupId } from "@/constants/assetPresets";
 import type { InspectorTab, ObjectPropertiesTab, WorkspaceMode } from "@/types/hud";
 
 interface HudState {
@@ -8,10 +9,10 @@ interface HudState {
   objectPropertiesTab: ObjectPropertiesTab;
   setObjectPropertiesTab: (tab: ObjectPropertiesTab) => void;
   selectWorkspaceMode: (mode: WorkspaceMode) => void;
-  /** Open asset-rail flyout (category or "templates"); kept in the store so placement, selection, undo/redo
+  /** Open asset-rail flyout (rail group or "templates"); kept in the store so placement, selection, undo/redo
    *  and HUD remounts never close it. */
-  assetFlyout: string | null;
-  setAssetFlyout: (id: string | null) => void;
+  assetFlyout: AssetRailGroupId | "templates" | null;
+  setAssetFlyout: (id: AssetRailGroupId | "templates" | null) => void;
   toggleInspectorTab: (tab: InspectorTab) => void;
   selectInspectorTab: (tab: InspectorTab) => void;
 }

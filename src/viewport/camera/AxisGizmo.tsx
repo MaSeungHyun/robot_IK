@@ -80,7 +80,7 @@ function AxisHead({ dir, color, label, onSelect, onPress }: {
 
 export default function AxisGizmo({ onSelect, onPress }: { onSelect: (direction: Vector3) => void; onPress: () => void }) {
   return (
-    <group scale={40}>
+    <group scale={[40,40,40]}>
       {AXES.slice(0, 3).map(({ dir, color }) => (
         <group key={color} rotation={dir[1] ? [0, 0, Math.PI / 2] : dir[2] ? [0, -Math.PI / 2, 0] : [0, 0, 0]}>
           <mesh position={[0.4, 0, 0]} raycast={() => null}>

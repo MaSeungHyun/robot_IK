@@ -266,6 +266,14 @@ function isInstanced(mesh: Mesh): mesh is InstancedMesh {
   return (mesh as InstancedMesh).isInstancedMesh === true;
 }
 
+/** True when this node or an ancestor is tagged to stay out of the selection mask (flow arrows, gizmos). */
+function hasNoOutline(node: Object3D) {
+  for (let cursor: Object3D | null = node; cursor; cursor = cursor.parent) {
+    if (cursor.userData.noOutline) return true;
+  }
+  return false;
+}
+
 function syncInstanceMatrices(source: InstancedMesh, proxy: InstancedMesh) {
   proxy.count = source.count;
   proxy.instanceMatrix.copy(source.instanceMatrix);
@@ -273,7 +281,7 @@ function syncInstanceMatrices(source: InstancedMesh, proxy: InstancedMesh) {
 }
 
 function isOutlineSource(node: Mesh) {
-  if (node.userData.noOutline) return false;
+  if (hasNoOutline(node)) return false;
   if (isInstanced(node) && node.count <= 0) return false;
   const materials = Array.isArray(node.material) ? node.material : [node.material];
   // Any transparent material is a helper/decal (range discs, beams, blob shadows such as rail_shadow,

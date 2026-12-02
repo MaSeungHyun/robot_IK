@@ -16,6 +16,7 @@ import { useWalkModeStore } from "@/stores/useWalkModeStore";
 import { bookmarkScope, legacyBookmarkScope, bookmarkSlot, loadBookmarks, saveBookmark, showBookmarkToast, slotLabel } from "@/viewport/camera/cameraBookmarks";
 import { loadView, saveView } from "@/viewport/camera/cameraPersist";
 import { isShortcutUiBlocked, isTypingInField } from "@/lib/keyboard";
+import { FOOTER_HEIGHT_PX } from "@/constants/hud";
 
 const TARGET: [number, number, number] = [0, 0.45, 0];
 const MAX_POLAR = Math.PI / 2.05;
@@ -27,7 +28,15 @@ const MIN_FOV = 2;
 const CLIP_MARGIN = 200;
 /** Gizmo view directions below the horizon (the -Y axis head) are ignored. */
 const MIN_VIEW_Y = -1e-3;
-const PANEL_WIDTH = 320 + 16;
+/** Right inspector panel width (PanelColumn `w-80`); the gizmo dodges it by this much. */
+const PANEL_WIDTH = 320;
+/**
+ * Gizmo corner inset (px) from the visible right edge (or panel edge) and the visible bottom edge — kept equal.
+ * The canvas runs under the Footer, so the bottom inset is measured from the footer's top edge (see GIZMO_BOTTOM).
+ */
+const GIZMO_MARGIN = 80;
+/** drei measures the margin from the canvas bottom, which is hidden behind the Footer; add its height. */
+const GIZMO_BOTTOM = GIZMO_MARGIN + FOOTER_HEIGHT_PX;
 /** Debounce (ms) before the current view is written to localStorage. */
 const SAVE_DELAY = 400;
 /** Lens and start view per template lighting preset (factory.glb "Camera"); near never below 0.5 (FloorMarking z-fighting). */
@@ -564,7 +573,7 @@ export default function CameraRig() {
       {editing && (
         <GizmoHelper
           alignment="bottom-right"
-          margin={[selected ? 80 + PANEL_WIDTH : 80, 80]}
+          margin={[selected ? PANEL_WIDTH + GIZMO_MARGIN : GIZMO_MARGIN, GIZMO_BOTTOM]}
           renderPriority={2}
         >
           <AxisGizmo onSelect={snap} onPress={suspendControls} />

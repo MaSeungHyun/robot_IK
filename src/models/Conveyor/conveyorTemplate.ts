@@ -30,7 +30,7 @@ const SHIP_RED = "#e5484d";
 const accentMaterial = new MeshStandardMaterial({ color: SHIP_RED, roughness: 0.8 });
 const padMaterial = new MeshStandardMaterial({ color: SHIP_RED, transparent: true, opacity: 0.45 });
 /** Edit-mode flow arrow colours by conveyor role: 입하 mint, 출하 red, ordinary belts (incl. rail_c / rail.001) white. */
-export const CONVEYOR_ARROW_COLORS = { normal: "#e4e4e7", inbound: "#02dfef", outbound: SHIP_RED } as const;
+export const CONVEYOR_ARROW_COLORS = { normal: "#ffffff", inbound: "#02dfef", outbound: SHIP_RED } as const;
 type ArrowKind = keyof typeof CONVEYOR_ARROW_COLORS;
 const arrowMaterials = Object.fromEntries(
   Object.entries(CONVEYOR_ARROW_COLORS).map(([kind, color]) => [
@@ -40,6 +40,9 @@ const arrowMaterials = Object.fromEntries(
       toneMapped: false,
       fog: false,
       side: DoubleSide,
+      // Do not write scene depth: the silhouette mask depth-tests against it, so a written chevron
+      // would punch a hole in the belt and get an outline even when the arrow itself is excluded.
+      depthWrite: false,
       // Pull toward the camera so the thin chevron does not z-fight the belt at grazing angles.
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -71,6 +74,7 @@ function styleArrowMesh(mark: Mesh) {
   mark.receiveShadow = false;
   mark.frustumCulled = false;
   mark.renderOrder = 1;
+  mark.userData.noOutline = true;
 }
 function shipsOut(role: ConveyorRole) { return role === "outbound" || role === "ship"; }
 const arrowGeometry = chevron(C.beltWidth * 0.55);

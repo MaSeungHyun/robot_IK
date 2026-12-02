@@ -1,6 +1,6 @@
-import { ASSET_PRESETS } from "@/constants/assetPresets";
+import { ASSET_PRESETS, ASSET_RAIL_GROUPS } from "@/constants/assetPresets";
+import type { AssetPreset, AssetRailGroupId } from "@/constants/assetPresets";
 import { SCENE_TEMPLATES } from "@/constants/sceneTemplates";
-import type { AssetPreset } from "@/constants/assetPresets";
 import type { AssetPresetRef, CompanyCatalog, CompanyId } from "@/types/company";
 import type { EquipmentKind } from "@/types/layout";
 import type { SceneTemplate } from "@/types/sceneTemplate";
@@ -82,17 +82,23 @@ export function isPresetAllowed(
 }
 
 export type CatalogAssetGroup = {
-  kind: EquipmentKind;
+  id: AssetRailGroupId;
+  label: string;
   icon: string;
-  presets: AssetPreset[];
+  entries: { kind: EquipmentKind; presets: AssetPreset[] }[];
 };
 
-/** 허용 프리셋이 1개 이상인 kind만 남긴 AssetRail 카테고리 목록 */
+/** 허용 프리셋이 1개 이상인 레일 그룹만 남긴 AssetRail 목록 */
 export function filterCatalogAssetGroups(catalog: CompanyCatalog): CatalogAssetGroup[] {
-  return ASSET_PRESETS.map((group) => ({
+  return ASSET_RAIL_GROUPS.map((group) => ({
     ...group,
-    presets: group.presets.filter((preset) => isPresetAllowed(catalog, group.kind, preset.id)),
-  })).filter((group) => group.presets.length > 0);
+    entries: group.entries
+      .map((entry) => ({
+        ...entry,
+        presets: entry.presets.filter((preset) => isPresetAllowed(catalog, entry.kind, preset.id)),
+      }))
+      .filter((entry) => entry.presets.length > 0),
+  })).filter((group) => group.entries.length > 0);
 }
 
 export function filterCatalogTemplates(catalog: CompanyCatalog): SceneTemplate[] {

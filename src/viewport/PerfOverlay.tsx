@@ -310,6 +310,9 @@ function SpikeList({ spikes, count }: { spikes: FrameSpike[]; count: number }) {
   );
 }
 
+/** 뷰포트 오른쪽 끝과의 간격 (우측 상단 배치) */
+const PERF_RIGHT_GAP_PX = 12;
+
 /** DOM half (outside the Canvas): Shift+P toggle and a token-styled readout polled at 4 Hz. */
 export default function PerfReadout() {
   const enabled = useViewportSettingsStore((state) => state.perfOverlay);
@@ -383,8 +386,7 @@ export default function PerfReadout() {
     if (useViewportSettingsStore.getState().perfExpanded !== next)
       useViewportSettingsStore.getState().togglePerfExpanded();
   };
-  // One container (same bottom offset and chrome as the minimap) that grows upward in place:
-  // bottom-anchored, graphs above the readout row. Only the collapse button closes it.
+  // One container pinned to the viewport's top-right, below the header/toolbar. Only the collapse button closes it.
 
   return (
     <div
@@ -392,7 +394,7 @@ export default function PerfReadout() {
       role={expanded ? "region" : undefined}
       aria-label={expanded ? "성능 추이 (최근 2분)" : undefined}
       className="absolute z-50 rounded-md border border-white/10 bg-bg-primary/10 p-1 font-mono text-xs backdrop-blur-sm"
-      style={anchor.style}
+      style={{ top: anchor.style.top, right: PERF_RIGHT_GAP_PX }}
     >
       {expanded ? (
         <div className="flex flex-col">

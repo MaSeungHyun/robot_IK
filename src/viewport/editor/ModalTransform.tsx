@@ -1,23 +1,55 @@
 import { useEffect, useMemo } from "react";
 import { useThree } from "@react-three/fiber";
-import { BufferGeometry, Float32BufferAttribute, LineBasicMaterial, LineSegments, Plane, Raycaster, Vector2, Vector3 } from "three";
+import { BufferGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Plane, Raycaster, Vector2, Vector3 } from "three";
 import type { Ray } from "three";
 import { SIMULATOR_CONFIG as C } from "@/constants/simulatorLayout";
 import { useModalTransformStore } from "@/stores/useModalTransformStore";
 import type { ModalAxis } from "@/stores/useModalTransformStore";
 import { AXIS_COLOR } from "@/viewport/editor/axisColors";
-import { useSceneStore } from "@/stores/useSceneStore";
+import { selectedIds, useSceneStore } from "@/stores/useSceneStore";
 import { editableGroups, lastPointer } from "@/viewport/editor/editableRegistry";
 import { useLivePoseStore } from "@/stores/useLivePoseStore";
 import { assignOverlayLayer } from "@/viewport/overlayLayer";
 import { useRotateReadout } from "@/viewport/editor/useRotateReadout";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
 import { isImeKey, isTypingInField } from "@/lib/keyboard";
+import type { EquipmentPose } from "@/types/layout";
 
 const ROTATION_STEP = Math.PI / 12; // same as the rotate gizmo's rotationSnap
 const snap = (value: number, step: number) => Math.round(value / step) * step;
 const GUIDE_EXTENT = 500;
 const AXIS_DIR = { x: new Vector3(1, 0, 0), z: new Vector3(0, 0, 1) } as const;
+
+type MemberPose = { id: string; x: number; z: number; yaw: number };
+
+/** Same selection as the gizmo: viewport-selected ids (an Array modifier group is already expanded). */
+function captureMembers(session: { id: string; origin: EquipmentPose; created: boolean }) {
+  const state = useSceneStore.getState();
+  const of = (id: string, fallback?: EquipmentPose): MemberPose | null => {
+    const object = state.objects.find((entry) => entry.id === id);
+    if (object) return { id, x: object.x, z: object.z, yaw: object.yaw };
+    return fallback ? { id, x: fallback.x, z: fallback.z, yaw: fallback.yaw } : null;
+  };
+  const members: MemberPose[] = session.created
+    ? [of(session.id, session.origin)!]
+    : selectedIds(state).flatMap((id) => {
+        const member = of(id);
+        return member ? [member] : [];
+      });
+  const list = members.length ? members : [of(session.id, session.origin)!];
+  const grouped = list.length >= 2;
+  const cx = grouped ? list.reduce((sum, pose) => sum + pose.x, 0) / list.length : session.origin.x;
+  const cz = grouped ? list.reduce((sum, pose) => sum + pose.z, 0) / list.length : session.origin.z;
+  return { members: list, grouped, origin: { x: cx, z: cz, yaw: grouped ? 0 : session.origin.yaw } as EquipmentPose };
+}
+
+/** Rigid pose about a planar pivot — same formula as GroupTransform. */
+function transformed(pose: MemberPose, from: { x: number; z: number }, pivot: { x: number; z: number; yaw: number }) {
+  const yaw = pivot.yaw, cos = Math.cos(yaw), sin = Math.sin(yaw);
+  const rx = pose.x - from.x, rz = pose.z - from.z;
+  return { x: pivot.x + rx * cos + rz * sin, z: pivot.z - rx * sin + rz * cos, yaw: pose.yaw + yaw };
+}
+
 /**
  * Parameter t of the point on the line `point + t·dir` closest to `ray` (null when the ray runs
  * along the line, e.g. looking straight down the axis). Works for perspective and ortho rays.
@@ -51,10 +83,12 @@ function AxisGuide({ axis, x, z }: { axis: Exclude<ModalAxis, null>; x: number; 
 }
 
 /**
- * Drives an active G/R session: the object's group follows the cursor on the ground plane
- * (move, grid-snapped; Shift = free) or turns about Y towards it (rotate, 15° steps; Shift = free).
- * Left click confirms through updatePose (same snapping/undo as the gizmo); Esc / right click
- * restores the original pose (or removes a just-pasted copy). Camera controls are off meanwhile.
+ * Drives an active G/R session. A single selection follows the cursor on the ground (move,
+ * grid-snapped; Shift = free) or turns about Y towards it (rotate, 15° steps; Shift = free).
+ * Multi-selection and Array-modifier groups use the same membership and centroid as the
+ * group gizmo: G translates every member, R rotates them about the shared pivot, and confirm
+ * commits one undo step through updatePoses. Left click / Enter confirm; Esc / right click
+ * restore (or remove a just-pasted copy). Camera controls are off meanwhile.
  */
 export default function ModalTransform() {
   const gl = useThree((state) => state.gl);
@@ -62,6 +96,8 @@ export default function ModalTransform() {
   const get = useThree((state) => state.get);
   const session = useModalTransformStore((state) => state.session);
   const rotateReadout = useRotateReadout();
+  const pivot = useMemo(() => new Group(), []);
+  const targets = useMemo(() => (session ? captureMembers(session) : null), [session]);
 
   // Track the pointer at all times so a session can start right under it.
   useEffect(() => {
@@ -81,11 +117,17 @@ export default function ModalTransform() {
   }, [gl]);
 
   useEffect(() => {
-    if (!session) return;
-    const group = editableGroups.get(session.id);
-    if (!group) {
+    if (!session || !targets) return;
+    const { members, grouped, origin } = targets;
+    const objectGroup = editableGroups.get(session.id);
+    if (!grouped && !objectGroup) {
       useModalTransformStore.getState().end();
       return;
+    }
+    const driver = grouped ? pivot : objectGroup!;
+    if (grouped) {
+      pivot.position.set(origin.x, 0, origin.z);
+      pivot.rotation.set(0, 0, 0);
     }
     const element = gl.domElement;
     const ray = new Raycaster(), mouse = new Vector2(), plane = new Plane(new Vector3(0, 1, 0), 0), hit = new Vector3();
@@ -95,18 +137,38 @@ export default function ModalTransform() {
       ray.setFromCamera(mouse, camera);
       return ray.ray.intersectPlane(plane, hit) ? { x: hit.x, z: hit.z } : null;
     };
-    const { origin } = session;
-    const robot = useSceneStore.getState().objects.find((object) => object.id === session.id)?.kind === "robot";
-    // Live line snap for conveyors/scanners while moving/rotating (same snapLine as the confirm).
+    const robotIds = new Set(
+      useSceneStore.getState().objects.filter((object) => object.kind === "robot" && members.some((member) => member.id === object.id)).map((object) => object.id),
+    );
+    // Live line snap for a single conveyor/scanner (same as the single-object gizmo). Groups snap on confirm, like GroupTransform.
     const lineSnap = () => {
+      if (grouped) return;
+      const group = objectGroup!;
       const s = useSceneStore.getState(), current = s.objects.find((o) => o.id === session.id);
       if (!current || (current.kind !== "conveyor" && current.kind !== "scanner")) return;
       const snapped = snapLine({ ...current, x: group.position.x, z: group.position.z, yaw: group.rotation.y }, s.objects);
       group.position.set(snapped.x, group.position.y, snapped.z);
       group.rotation.y = snapped.yaw;
     };
+    const applyMembers = () => {
+      if (!grouped) {
+        lineSnap();
+        if (robotIds.has(session.id)) useLivePoseStore.getState().set(session.id, objectGroup!.position.x, objectGroup!.position.z);
+        return;
+      }
+      const nextPivot = { x: pivot.position.x, z: pivot.position.z, yaw: pivot.rotation.y };
+      for (const member of members) {
+        const next = transformed(member, origin, nextPivot);
+        const group = editableGroups.get(member.id);
+        if (group) {
+          group.position.set(next.x, group.position.y, next.z);
+          group.rotation.set(0, next.yaw, 0);
+        }
+        if (robotIds.has(member.id)) useLivePoseStore.getState().set(member.id, next.x, next.z);
+      }
+    };
     const start = lastPointer.inside ? ground(lastPointer.x, lastPointer.y) : null;
-    if (session.mode === "rotate") rotateReadout.begin(group);
+    if (session.mode === "rotate") rotateReadout.begin(driver);
     // Move keeps the grab offset (a pasted copy jumps under the cursor); rotate measures from the center.
     const offset = start && !session.created ? { x: origin.x - start.x, z: origin.z - start.z } : { x: 0, z: 0 };
     const startAngle = start ? Math.atan2(start.x - origin.x, start.z - origin.z) : 0;
@@ -124,8 +186,8 @@ export default function ModalTransform() {
 
     const apply = (event: PointerEvent | { clientX: number; clientY: number; shiftKey: boolean }) => {
       applyRaw(event);
-      lineSnap();
-      if (session.mode === "rotate") rotateReadout.update(group);
+      applyMembers();
+      if (session.mode === "rotate") rotateReadout.update(driver);
     };
     const applyRaw = (event: PointerEvent | { clientX: number; clientY: number; shiftKey: boolean }) => {
         pointer = { clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey };
@@ -135,33 +197,48 @@ export default function ModalTransform() {
         if (t === null) return;
         const along = (axis === "x" ? origin.x : origin.z) + t - grabT(axis);
         const value = event.shiftKey ? along : snap(along, C.snap);
-        group.position.set(axis === "x" ? value : origin.x, 0, axis === "z" ? value : origin.z);
-        if (robot) useLivePoseStore.getState().set(session.id, group.position.x, group.position.z);
+        driver.position.set(axis === "x" ? value : origin.x, grouped ? 0 : driver.position.y, axis === "z" ? value : origin.z);
         return;
       }
       const point = ground(event.clientX, event.clientY);
       if (!point) return;
       if (session.mode === "move") {
         const x = point.x + offset.x, z = point.z + offset.z;
-        group.position.set(event.shiftKey ? x : snap(x, C.snap), 0, event.shiftKey ? z : snap(z, C.snap));
-        if (robot) useLivePoseStore.getState().set(session.id, group.position.x, group.position.z);
+        driver.position.set(event.shiftKey ? x : snap(x, C.snap), grouped ? 0 : driver.position.y, event.shiftKey ? z : snap(z, C.snap));
       } else {
         const delta = Math.atan2(point.x - origin.x, point.z - origin.z) - startAngle;
         const yaw = origin.yaw + delta;
-        group.rotation.y = event.shiftKey ? yaw : snap(yaw, ROTATION_STEP);
+        driver.rotation.y = event.shiftKey ? yaw : snap(yaw, ROTATION_STEP);
       }
     };
     if (start) apply({ clientX: lastPointer.x, clientY: lastPointer.y, shiftKey: false });
 
     const restore = () => {
-      group.position.set(origin.x, group.position.y, origin.z);
-      group.rotation.y = origin.yaw;
+      if (!grouped) {
+        objectGroup!.position.set(origin.x, objectGroup!.position.y, origin.z);
+        objectGroup!.rotation.y = origin.yaw;
+        return;
+      }
+      pivot.position.set(origin.x, 0, origin.z);
+      pivot.rotation.set(0, 0, 0);
+      for (const member of members) {
+        const group = editableGroups.get(member.id);
+        if (group) {
+          group.position.set(member.x, group.position.y, member.z);
+          group.rotation.set(0, member.yaw, 0);
+        }
+      }
     };
     const finish = (confirm: boolean) => {
       useModalTransformStore.getState().end();
       const scene = useSceneStore.getState();
       if (confirm) {
-        scene.updatePose(session.id, { x: group.position.x, z: group.position.z, yaw: group.rotation.y });
+        if (grouped) {
+          const nextPivot = { x: pivot.position.x, z: pivot.position.z, yaw: pivot.rotation.y };
+          scene.updatePoses(members.map((member) => ({ id: member.id, pose: transformed(member, origin, nextPivot) })));
+        } else {
+          scene.updatePose(session.id, { x: objectGroup!.position.x, z: objectGroup!.position.z, yaw: objectGroup!.rotation.y });
+        }
         return;
       }
       restore();
@@ -214,7 +291,10 @@ export default function ModalTransform() {
         const store = useModalTransformStore.getState();
         store.setAxis(store.axis === next ? null : next);
         if (pointer) apply(pointer);
-        else group.position.set(origin.x, group.position.y, origin.z);
+        else {
+          driver.position.set(origin.x, grouped ? 0 : driver.position.y, origin.z);
+          applyMembers();
+        }
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -243,10 +323,10 @@ export default function ModalTransform() {
       element.removeEventListener("contextmenu", menu);
       if (controls) controls.enabled = wasEnabled;
       rotateReadout.end();
-      useLivePoseStore.getState().clear(session.id);
+      for (const id of robotIds) useLivePoseStore.getState().clear(id);
       canvas.style.cursor = cursor;
     };
-  }, [session, gl, camera, get]);
+  }, [session, targets, gl, camera, get, pivot]);
 
   // Leaving the editor ends any session.
   const editing = useSceneStore((state) => state.editing);
@@ -255,11 +335,11 @@ export default function ModalTransform() {
   }, [editing]);
 
   const axis = useModalTransformStore((state) => state.axis);
-  if (!session) return null;
+  if (!session || !targets) return null;
   return (
     <>
       {session.mode === "rotate" && rotateReadout.readout}
-      {session.mode === "move" && axis && <AxisGuide axis={axis} x={session.origin.x} z={session.origin.z} />}
+      {session.mode === "move" && axis && <AxisGuide axis={axis} x={targets.origin.x} z={targets.origin.z} />}
     </>
   );
 }

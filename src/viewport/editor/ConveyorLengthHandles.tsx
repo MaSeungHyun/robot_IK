@@ -74,7 +74,26 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
   const root = useRef<Group>(null);
   useOverlayHelper(root);
   const labelRef = useRef<HTMLDivElement>(null);
-  const listenersRef = useRef<{ move: (e: PointerEvent) => void; up: (e: PointerEvent) => void; key: (e: KeyboardEvent) => void; controls?: { enabled: boolean }; wasEnabled?: boolean; cursor?: string } | null>(null);
+  const hoverRef = useRef<End | null>(null);
+  const draggingRef = useRef(false);
+  const pointerIdRef = useRef<number | null>(null);
+  const listenersRef = useRef<{ move: (e: PointerEvent) => void; up: (e: PointerEvent) => void; key: (e: KeyboardEvent) => void; lost: (e: PointerEvent) => void; controls?: { enabled: boolean }; wasEnabled?: boolean } | null>(null);
+
+  const applyCursor = (resize: boolean) => {
+    const cursor = resize ? "ew-resize" : "";
+    document.body.style.cursor = cursor;
+    gl.domElement.style.cursor = cursor;
+  };
+  const syncCursor = () => {
+    applyCursor(draggingRef.current || hoverRef.current != null);
+  };
+  const releaseCapture = () => {
+    const id = pointerIdRef.current;
+    pointerIdRef.current = null;
+    const canvas = gl.domElement;
+    if (id == null || !canvas.hasPointerCapture?.(id)) return;
+    try { canvas.releasePointerCapture(id); } catch { /* already released */ }
+  };
 
   useEffect(() => () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -82,6 +101,13 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
     listenersRef.current = null;
     const hold = holdRef.current;
     holdRef.current = null;
+    draggingRef.current = false;
+    hoverRef.current = null;
+    const id = pointerIdRef.current;
+    pointerIdRef.current = null;
+    if (id != null && gl.domElement.hasPointerCapture?.(id)) {
+      try { gl.domElement.releasePointerCapture(id); } catch { /* already released */ }
+    }
     if (hold) {
       const group = editableGroups.get(entity.id);
       if (group) {
@@ -91,13 +117,15 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
       previewInOutConveyor(entity.id, hold.length);
       clearConveyorLengthPreview(entity.id);
     }
+    document.body.style.cursor = "";
+    gl.domElement.style.cursor = "";
     if (!bound) return;
     window.removeEventListener("pointermove", bound.move);
     window.removeEventListener("pointerup", bound.up);
     window.removeEventListener("pointercancel", bound.up);
+    gl.domElement.removeEventListener("lostpointercapture", bound.lost);
     window.removeEventListener("keydown", bound.key, true);
     if (bound.controls) bound.controls.enabled = bound.wasEnabled ?? true;
-    if (bound.cursor !== undefined) gl.domElement.style.cursor = bound.cursor;
   }, [entity.id, gl]);
 
   const length = beltLength(entity);
@@ -135,9 +163,12 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
     window.removeEventListener("pointermove", bound.move);
     window.removeEventListener("pointerup", bound.up);
     window.removeEventListener("pointercancel", bound.up);
+    gl.domElement.removeEventListener("lostpointercapture", bound.lost);
     window.removeEventListener("keydown", bound.key, true);
     if (bound.controls) bound.controls.enabled = bound.wasEnabled ?? true;
-    if (bound.cursor !== undefined) gl.domElement.style.cursor = bound.cursor;
+    releaseCapture();
+    draggingRef.current = false;
+    syncCursor();
   };
 
   const finish = (mode: "commit" | "cancel", event?: PointerEvent) => {
@@ -217,8 +248,10 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
     const controls = getThree().controls as { enabled: boolean } | null;
     const wasEnabled = controls?.enabled ?? true;
     if (controls) controls.enabled = false;
-    const previousCursor = canvas.style.cursor;
-    canvas.style.cursor = "ew-resize";
+    draggingRef.current = true;
+    pointerIdRef.current = event.pointerId;
+    try { canvas.setPointerCapture(event.pointerId); } catch { pointerIdRef.current = null; }
+    applyCursor(true);
 
     const move = (pointer: PointerEvent) => {
       pendingRef.current = pointer;
@@ -237,10 +270,12 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
       keyboard.stopPropagation();
       finish("cancel");
     };
-    listenersRef.current = { move, up, key, controls: controls ?? undefined, wasEnabled, cursor: previousCursor };
+    const lost = () => finish("commit");
+    listenersRef.current = { move, up, key, lost, controls: controls ?? undefined, wasEnabled };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
+    canvas.addEventListener("lostpointercapture", lost);
     window.addEventListener("keydown", key, true);
     setActiveEnd(endName);
   };
@@ -261,16 +296,20 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
         return (
           <group key={item.id} ref={item.ref} position={[item.x, height, item.z]} rotation={[0, item.yaw, 0]}>
             <mesh
-              rotation={[-Math.PI / 2, 0, 0]}
               onPointerDown={(event) => begin(item.id, event)}
-              onPointerOver={(event) => { event.stopPropagation(); setHover(item.id); document.body.style.cursor = "ew-resize"; }}
-              onPointerOut={() => { setHover((current) => (current === item.id ? null : current)); if (!activeEnd) document.body.style.cursor = ""; }}
+              onPointerOver={(event) => {
+                event.stopPropagation();
+                hoverRef.current = item.id;
+                setHover(item.id);
+                syncCursor();
+              }}
+              onPointerOut={() => {
+                if (hoverRef.current === item.id) hoverRef.current = null;
+                setHover((current) => (current === item.id ? null : current));
+                syncCursor();
+              }}
             >
-              <cylinderGeometry args={[0.11, 0.11, 0.08, 18]} />
-              <meshBasicMaterial color={color} transparent opacity={0.95} depthTest={false} toneMapped={false} fog={false} />
-            </mesh>
-            <mesh rotation={[0, 0, 0]} position={[0, 0, 0]} raycast={() => {}}>
-              <boxGeometry args={[0.32, 0.045, 0.06]} />
+              <sphereGeometry args={[0.12, 24, 16]} />
               <meshBasicMaterial color={color} transparent opacity={0.95} depthTest={false} toneMapped={false} fog={false} />
             </mesh>
             {active && (

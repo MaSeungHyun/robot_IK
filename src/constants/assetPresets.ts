@@ -23,16 +23,16 @@ export type AssetPreset = {
   image?: string;
 };
 
-/** Asset rail categories (order = rail order, after Templates) and the preset cards each one offers. */
+/** Preset cards by EquipmentKind. Rail buttons are ASSET_RAIL_GROUPS (UI grouping only). */
 export const ASSET_PRESETS: { kind: EquipmentKind; icon: string; presets: AssetPreset[] }[] = [
   {
     kind: "robot",
     icon: "Bot",
     presets: [
-      { id: "all", section: "적재", label: "전체 집기", description: "모든 박스를 팔레트에 적재합니다.", settings: { robotRole: "palletize" } },
-      { id: "normal", section: "적재", label: "정상품만", description: "정상 판정 박스만 적재합니다.", settings: { robotRole: "palletize", pickFilter: "normal" }, tone: "normal" },
-      { id: "defect", section: "적재", label: "불량품만", description: "불량 판정 박스만 적재합니다.", settings: { robotRole: "palletize", pickFilter: "defect" }, tone: "defect" },
-      { id: "depalletize", section: "하역", label: "하역 (디팔레타이징)", description: "하역 도크에 도착한 AMR 팔레트의 박스를 하나씩 가장 가까운 컨베이어(로봇 투입)에 올립니다.", settings: { robotRole: "depalletize" } },
+      { id: "all", section: "로봇 · 적재", label: "전체 집기", description: "모든 박스를 팔레트에 적재합니다.", settings: { robotRole: "palletize" } },
+      { id: "normal", section: "로봇 · 적재", label: "정상품만", description: "정상 판정 박스만 적재합니다.", settings: { robotRole: "palletize", pickFilter: "normal" }, tone: "normal" },
+      { id: "defect", section: "로봇 · 적재", label: "불량품만", description: "불량 판정 박스만 적재합니다.", settings: { robotRole: "palletize", pickFilter: "defect" }, tone: "defect" },
+      { id: "depalletize", section: "로봇 · 하역", label: "하역 (디팔레타이징)", description: "하역 도크에 도착한 AMR 팔레트의 박스를 하나씩 가장 가까운 컨베이어(로봇 투입)에 올립니다.", settings: { robotRole: "depalletize" } },
       { id: "demo", section: "시험용", label: "데모 로봇암", description: "src/demo/models 의 데모 RobotArm.glb 를 쓰는 로봇입니다 (기존 로봇은 그대로). 적재 작업.", settings: { robotRole: "palletize", robotModel: "demo" } },
     ],
   },
@@ -40,26 +40,26 @@ export const ASSET_PRESETS: { kind: EquipmentKind; icon: string; presets: AssetP
     kind: "conveyor",
     icon: "Boxes",
     presets: [
-      { id: "default", label: "기본", description: "박스를 투입·이송합니다." },
-      { id: "inbound", label: "입고", description: "입고 컨베이어입니다. 스태커 크레인과 연결하면 크레인 입고(P&D)로, 연결하지 않으면 일반 공정 입고로 쓰입니다. 길이는 뷰포트 끝단을 드래그해 조절합니다.", settings: { conveyorRole: "inbound" }, thumbnail: "conveyor-inbound", image: railInOutImage },
-      { id: "outbound", label: "출고", description: "출고 컨베이어입니다. 스태커 크레인과 연결하면 크레인 출고(P&D)로, 연결하지 않으면 일반 공정 출고로 쓰입니다. 길이는 뷰포트 끝단을 드래그해 조절합니다.", settings: { conveyorRole: "outbound" }, thumbnail: "conveyor-outbound", image: railInOutImage },
-      { id: "condition", label: "컨디션", description: "팔레트를 좌우 로봇 리프트로 분배합니다.", kind: "rail", image: railConditionImage },
+      { id: "default", section: "컨베이어", label: "기본", description: "박스를 투입·이송합니다." },
+      { id: "inbound", section: "컨베이어", label: "입고", description: "입고 컨베이어입니다. 스태커 크레인과 연결하면 크레인 입고(P&D)로, 연결하지 않으면 일반 공정 입고로 쓰입니다. 길이는 뷰포트 끝단을 드래그해 조절합니다.", settings: { conveyorRole: "inbound" }, thumbnail: "conveyor-inbound", image: railInOutImage },
+      { id: "outbound", section: "컨베이어", label: "출고", description: "출고 컨베이어입니다. 스태커 크레인과 연결하면 크레인 출고(P&D)로, 연결하지 않으면 일반 공정 출고로 쓰입니다. 길이는 뷰포트 끝단을 드래그해 조절합니다.", settings: { conveyorRole: "outbound" }, thumbnail: "conveyor-outbound", image: railInOutImage },
+      { id: "condition", section: "컨베이어", label: "컨디션", description: "팔레트를 좌우 로봇 리프트로 분배합니다.", kind: "rail", image: railConditionImage },
     ],
   },
   {
     kind: "scanner",
     icon: "ScanLine",
     presets: [
-      { id: "default", label: "기본", description: `불량률 ${SCANNER_CONFIG.defaultDefectRate * 100}%` },
-      { id: "strict", label: "불량 다발", description: "불량률 30%", settings: { defectRate: 0.3 }, tone: "defect" },
+      { id: "default", section: "스캐너", label: "기본", description: `불량률 ${SCANNER_CONFIG.defaultDefectRate * 100}%` },
+      { id: "strict", section: "스캐너", label: "불량 다발", description: "불량률 30%", settings: { defectRate: 0.3 }, tone: "defect" },
     ],
   },
   {
     kind: "pallet",
     icon: "Package",
     presets: [
-      { id: "normal", label: "정상품 적재", description: "정상품을 받는 적재 위치입니다.", tone: "normal" },
-      { id: "defect", label: "불량품 적재", description: "불량품을 받는 적재 위치입니다.", settings: { grade: "defect" }, tone: "defect" },
+      { id: "normal", section: "팔레트 적재 위치", label: "정상품 적재", description: "정상품을 받는 적재 위치입니다.", tone: "normal" },
+      { id: "defect", section: "팔레트 적재 위치", label: "불량품 적재", description: "불량품을 받는 적재 위치입니다.", settings: { grade: "defect" }, tone: "defect" },
     ],
   },
   {
@@ -80,16 +80,16 @@ export const ASSET_PRESETS: { kind: EquipmentKind; icon: string; presets: AssetP
     kind: "dock",
     icon: "MapPin",
     presets: [
-      { id: "palletSource", label: "빈 팔레트 적치장", description: "빈 팔레트 스택. 지게차가 여기서 빈 팔레트를 집고 회수한 빈 팔레트를 쌓습니다. (하역·교체·출고 위치는 로봇/지게차/AMR 설정에서 바닥 클릭으로 지정)", settings: { dockRole: "palletSource" }, thumbnail: "dock-palletSource" },
+      { id: "palletSource", section: "빈 팔레트 적치장", label: "빈 팔레트 적치장", description: "빈 팔레트 스택. 지게차가 여기서 빈 팔레트를 집고 회수한 빈 팔레트를 쌓습니다. (하역·교체·출고 위치는 로봇/지게차/AMR 설정에서 바닥 클릭으로 지정)", settings: { dockRole: "palletSource" }, thumbnail: "dock-palletSource" },
     ],
   },
   {
     kind: "rack",
     icon: "Warehouse",
     presets: [
-      { id: "any", label: "전체", description: "모든 팔레트를 보관합니다." },
-      { id: "normal", label: "정상품 전용", description: "정상품 적재 팔레트만 보관합니다.", settings: { acceptGrade: "normal" }, tone: "normal" },
-      { id: "defect", label: "불량품 전용", description: "불량품 적재 팔레트만 보관합니다.", settings: { acceptGrade: "defect" }, tone: "defect" },
+      { id: "any", section: "고정 랙", label: "전체", description: "모든 팔레트를 보관합니다." },
+      { id: "normal", section: "고정 랙", label: "정상품 전용", description: "정상품 적재 팔레트만 보관합니다.", settings: { acceptGrade: "normal" }, tone: "normal" },
+      { id: "defect", section: "고정 랙", label: "불량품 전용", description: "불량품 적재 팔레트만 보관합니다.", settings: { acceptGrade: "defect" }, tone: "defect" },
       { id: "mobile", section: "Moving Rack", label: "Moving Rack", description: "Forklift가 채우고 AGV가 들어 옮기는 이동식 랙(Rack_m)입니다. 고정 랙과 별개 오브젝트입니다.", settings: { rackType: "mobile" }, thumbnail: "rack-mobile", image: rackMobileImage },
       { id: "asrs", section: "AS/RS", label: "AS/RS 랙", description: "스태커 크레인만 넣고 빼는 다단 랙입니다 (bay·단·깊이는 설정). 임시 모델입니다.", settings: { rackType: "asrs" }, thumbnail: "rack-asrs" },
     ],
@@ -97,22 +97,102 @@ export const ASSET_PRESETS: { kind: EquipmentKind; icon: string; presets: AssetP
   {
     kind: "crane",
     icon: "Warehouse",
-    presets: [{ id: "default", label: "스태커 크레인", description: "AS/RS 랙 통로를 오가며 팔레트를 넣고 뺍니다. 임시 모델입니다 (StackerCrane.glb 없음)." }],
+    presets: [{ id: "default", section: "스태커 크레인", label: "스태커 크레인", description: "AS/RS 랙 통로를 오가며 팔레트를 넣고 뺍니다. 임시 모델입니다 (StackerCrane.glb 없음)." }],
   },
   {
     kind: "door",
     icon: "DoorOpen",
     presets: [
-      { id: "closed", label: "롤러 셔터 (닫힘)", description: "4 × 4.5 m. 벽 근처(0.5 m)에 놓으면 벽에 붙고 개구부가 뚫립니다.", settings: { doorOpen: false } },
-      { id: "open", label: "롤러 셔터 (열림)", description: "열린 상태로 시작합니다.", settings: { doorOpen: true } },
+      { id: "closed", section: "문", label: "롤러 셔터 (닫힘)", description: "4 × 4.5 m. 벽 근처(0.5 m)에 놓으면 벽에 붙고 개구부가 뚫립니다.", settings: { doorOpen: false } },
+      { id: "open", section: "문", label: "롤러 셔터 (열림)", description: "열린 상태로 시작합니다.", settings: { doorOpen: true } },
     ],
   },
   {
     kind: "floor",
     icon: "BrickWall",
-    presets: [{ id: "default", label: "바닥/벽", description: "바닥을 드래그해 영역 지정 → 마우스로 벽 높이 → 클릭 확정 (Esc: 벽 없이 확정)" }],
+    presets: [{ id: "default", section: "바닥/벽", label: "바닥/벽", description: "바닥을 드래그해 영역 지정 → 마우스로 벽 높이 → 클릭 확정 (Esc: 벽 없이 확정)" }],
   },
 ];
+
+export type AssetRailGroupId = "machine" | "conveyor" | "vehicle" | "rack" | "wall-door";
+
+export type AssetRailEntry = {
+  kind: EquipmentKind;
+  presets: AssetPreset[];
+};
+
+export type AssetRailGroup = {
+  id: AssetRailGroupId;
+  label: string;
+  icon: string;
+  entries: AssetRailEntry[];
+};
+
+function presetsOf(kind: EquipmentKind): AssetPreset[] {
+  return ASSET_PRESETS.find((group) => group.kind === kind)?.presets ?? [];
+}
+
+function pickPresets(kind: EquipmentKind, ids: string[]): AssetPreset[] {
+  const all = presetsOf(kind);
+  return ids.flatMap((id) => {
+    const preset = all.find((item) => item.id === id);
+    return preset ? [preset] : [];
+  });
+}
+
+/** Rail buttons (order = rail order, after Templates). UI grouping only; placement still uses each preset's EquipmentKind. */
+export const ASSET_RAIL_GROUPS: AssetRailGroup[] = [
+  {
+    id: "machine",
+    label: "Machine",
+    icon: "RobotArm",
+    entries: [
+      { kind: "robot", presets: presetsOf("robot") },
+      { kind: "scanner", presets: presetsOf("scanner") },
+      { kind: "crane", presets: presetsOf("crane") },
+    ],
+  },
+  {
+    id: "conveyor",
+    label: "Conveyor",
+    icon: "TrainTrack",
+    entries: [{ kind: "conveyor", presets: presetsOf("conveyor") }],
+  },
+  {
+    id: "vehicle",
+    label: "Vehicle",
+    icon: "Truck",
+    entries: [{ kind: "amr", presets: presetsOf("amr") }],
+  },
+  {
+    id: "rack",
+    label: "Rack",
+    icon: "ShelvingUnit",
+    entries: [
+      { kind: "rack", presets: pickPresets("rack", ["mobile", "asrs", "any", "normal", "defect"]) },
+      { kind: "pallet", presets: presetsOf("pallet") },
+      { kind: "dock", presets: presetsOf("dock") },
+    ],
+  },
+  {
+    id: "wall-door",
+    label: "Wall/Door",
+    icon: "BrickWall",
+    entries: [
+      { kind: "floor", presets: presetsOf("floor") },
+      { kind: "door", presets: presetsOf("door") },
+    ],
+  },
+];
+
+/** Rail group that shows this kind (pending highlight, shortcuts). `rail` is a conveyor preset override. */
+export function railGroupIdForKind(kind: EquipmentKind): AssetRailGroupId | null {
+  if (kind === "rail") return "conveyor";
+  for (const group of ASSET_RAIL_GROUPS) {
+    if (group.entries.some((entry) => entry.kind === kind)) return group.id;
+  }
+  return null;
+}
 
 /** Key into the baked thumbnails (ThumbnailBaker); null = no model (drawn as an icon). */
 /** Thumbnail key of a placed object (info panel), from its kind and role settings; matches the asset cards. */
