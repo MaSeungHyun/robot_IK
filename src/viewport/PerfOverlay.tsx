@@ -391,7 +391,7 @@ export default function PerfReadout() {
       ref={anchor.ref}
       role={expanded ? "region" : undefined}
       aria-label={expanded ? "성능 추이 (최근 2분)" : undefined}
-      className="absolute z-50 rounded-md border border-white/10 bg-bg-primary/70 p-1 font-mono text-xs backdrop-blur-sm"
+      className="absolute z-50 rounded-md border border-white/10 bg-bg-primary/10 p-1 font-mono text-xs backdrop-blur-sm"
       style={anchor.style}
     >
       {expanded ? (

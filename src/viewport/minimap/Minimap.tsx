@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2, X } from "lucide-react";
-import { footprint } from "@/domain/amr/navigation/layoutNavigation";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
-import type { SceneEquipment } from "@/types/layout";
 import {
   minimapCamera,
   minimapCommands,
   minimapLive,
 } from "@/viewport/minimap/minimapBridge";
 import { cn } from "@/lib/style";
+import {
+  CATEGORY,
+  CATEGORY_ORDER,
+  computeView,
+  drawLayout,
+  minimapColors,
+} from "@/viewport/minimap/minimapDraw";
 import { useSimulationStore } from "@/stores/useSimulationStore";
 import { FOOTER_HEIGHT_PX, FOOTER_OVERLAY_GAP_PX } from "@/constants/hud";
 
@@ -19,68 +24,7 @@ const ICON_BUTTON =
 const WIDTH_RATIO = 0.18,
   MIN_WIDTH = 180,
   MAX_WIDTH = 300,
-  PAD = 10,
-  MARGIN = 2;
-
-/** Reads a CSS custom property (design tokens) so canvas colors follow the theme. */
-const token = (name: string, fallback: string) =>
-  getComputedStyle(document.documentElement).getPropertyValue(name).trim() ||
-  fallback;
-
-/** Per-category minimap colors (flat, no blue) and Korean legend labels, in legend order. */
-type Category =
-  | "floor"
-  | "door"
-  | "robot"
-  | "conveyor"
-  | "pallet"
-  | "dock"
-  | "scanner"
-  | "rack"
-  | "amr"
-  | "forklift";
-const CATEGORY: Record<Category, { label: string; color: string }> = {
-  floor: { label: "바닥·룸", color: "rgba(255,255,255,0.18)" },
-  door: { label: "문", color: "rgba(255,255,255,0.85)" },
-  robot: { label: "로봇", color: "#f59e0b" },
-  conveyor: { label: "컨베이어", color: "#a8a29e" },
-  pallet: { label: "팔레트 스테이션", color: "#84cc16" },
-  dock: { label: "도크", color: "#e879f9" },
-  scanner: { label: "스캐너", color: "#fde047" },
-  rack: { label: "랙", color: "#f87171" },
-  amr: { label: "AMR", color: "#2dd4bf" },
-  forklift: { label: "지게차", color: "#fb923c" },
-};
-const CATEGORY_ORDER = Object.keys(CATEGORY) as Category[];
-
-type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
-function layoutBounds(objects: SceneEquipment[]): Bounds {
-  const b = {
-    minX: Infinity,
-    maxX: -Infinity,
-    minZ: Infinity,
-    maxZ: -Infinity,
-  };
-  for (const o of objects) {
-    const [w, d] =
-      o.kind === "floor" && o.floor
-        ? [o.floor.width, o.floor.depth]
-        : footprint(o.kind);
-    const r = Math.hypot(w, d) / 2;
-    b.minX = Math.min(b.minX, o.x - r);
-    b.maxX = Math.max(b.maxX, o.x + r);
-    b.minZ = Math.min(b.minZ, o.z - r);
-    b.maxZ = Math.max(b.maxZ, o.z + r);
-  }
-  if (!Number.isFinite(b.minX))
-    return { minX: -10, maxX: 10, minZ: -10, maxZ: 10 };
-  return {
-    minX: b.minX - MARGIN,
-    maxX: b.maxX + MARGIN,
-    minZ: b.minZ - MARGIN,
-    maxZ: b.maxZ + MARGIN,
-  };
-}
+  PAD = 10;
 
 /**
  * Top-down 2D minimap (canvas, no second WebGL render): floors, equipment footprints, live AMRs
@@ -191,114 +135,18 @@ export default function Minimap() {
     const { width: W, height: H } = size;
     element.width = Math.round(W * dpr);
     element.height = Math.round(H * dpr);
-    const colors = {
-      floor: "rgba(255,255,255,0.05)",
-      wall: "rgba(255,255,255,0.18)",
-      equipment: "rgba(255,255,255,0.32)",
-      amr: token("--color-brand-primary", CATEGORY.amr.color),
-      camera: token("--color-text-primary", "#e5e7eb"),
-    };
+    const colors = minimapColors();
     const draw = () => {
       const { objects } = useSceneStore.getState();
-      const b = layoutBounds(objects);
-      // Uniform scale that fits the layout (with its 2 m margin) into the box, centred.
-      const scale = Math.min(
-        (W - PAD * 2) / (b.maxX - b.minX),
-        (H - PAD * 2) / (b.maxZ - b.minZ),
-      );
-      const ox = (W - (b.maxX - b.minX) * scale) / 2 - b.minX * scale;
-      const oz = (H - (b.maxZ - b.minZ) * scale) / 2 - b.minZ * scale;
-      view.current = { scale, ox, oz };
+      view.current = computeView(objects, W, H, PAD);
+      const { scale, ox, oz } = view.current;
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
       context.clearRect(0, 0, W, H);
-      const rect = (
-        x: number,
-        z: number,
-        yaw: number,
-        w: number,
-        d: number,
-        fill: string,
-        stroke?: string,
-      ) => {
-        context.save();
-        context.translate(ox + x * scale, oz + z * scale);
-        context.rotate(-yaw);
-        context.fillStyle = fill;
-        context.fillRect(
-          (-w / 2) * scale,
-          (-d / 2) * scale,
-          w * scale,
-          d * scale,
-        );
-        if (stroke) {
-          context.strokeStyle = stroke;
-          context.lineWidth = 1;
-          context.strokeRect(
-            (-w / 2) * scale,
-            (-d / 2) * scale,
-            w * scale,
-            d * scale,
-          );
-        }
-        context.restore();
-      };
-      for (const o of objects)
-        if (o.kind === "floor" && o.floor)
-          rect(
-            o.x,
-            o.z,
-            o.yaw,
-            o.floor.width,
-            o.floor.depth,
-            colors.floor,
-            o.floor.wallHeight > 0 ? colors.wall : undefined,
-          );
-      const amrIds = new Set<string>();
-      for (const o of objects) if (o.kind === "amr") amrIds.add(o.id);
-      for (const o of objects) {
-        if (o.kind === "floor") continue;
-        if (o.kind === "door") {
-          // Door: a gap in the wall line plus a thin marker across it.
-          const width = useSceneStore.getState().settings[o.id]?.doorWidth ?? 4;
-          rect(
-            o.x,
-            o.z,
-            o.yaw,
-            width,
-            0.5,
-            "rgba(0,0,0,0.55)",
-            CATEGORY.door.color,
-          );
-          continue;
-        }
-        const live = minimapLive.get(o.id);
-        if (o.kind === "amr") {
-          const x = live?.position.x ?? o.x,
-            z = live?.position.z ?? o.z;
-          context.fillStyle = colors.amr;
-          context.beginPath();
-          context.arc(
-            ox + x * scale,
-            oz + z * scale,
-            Math.max(2.5, 0.35 * scale),
-            0,
-            Math.PI * 2,
-          );
-          context.fill();
-          continue;
-        }
-        const [w, d] = footprint(o.kind);
-        rect(
-          o.x,
-          o.z,
-          o.yaw,
-          w,
-          d,
-          o.kind in CATEGORY
-            ? CATEGORY[o.kind as Category].color
-            : colors.equipment,
-        );
-      }
+      const amrIds = drawLayout(context, objects, view.current, {
+        colors,
+        doorWidthOf: (id) => useSceneStore.getState().settings[id]?.doorWidth ?? 4,
+        live: minimapLive,
+      });
       // Forklifts: live carriers without an "amr" scene object of their own.
       let forklifts = 0;
       for (const [id, carrier] of minimapLive) {

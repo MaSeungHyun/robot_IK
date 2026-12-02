@@ -55,13 +55,23 @@ interface ElectronAppApi {
   getCompanyId?: () => CompanyId | null;
   /** 네이티브 창 제목을 바꾼다 */
   setWindowTitle?: (title: string) => Promise<void>;
+  /** 현재 창을 최소화한다 */
+  minimizeWindow?: () => Promise<void>;
+  /** 현재 창을 최대화하거나 이전 크기로 되돌린다 */
+  toggleMaximizeWindow?: () => Promise<boolean>;
+  /** 현재 창을 닫는다. 저장 확인은 기존 close 흐름을 탄다 */
+  closeWindow?: () => Promise<void>;
+  /** 현재 창이 최대화되어 있는지 */
+  isWindowMaximized?: () => Promise<boolean>;
+  /** 최대화 상태 변화를 구독한다 */
+  onWindowMaximizeChange?: (callback: (maximized: boolean) => void) => () => void;
   /** Documents/Grapicar/Simulator 프로젝트 파일 작업 */
   projects?: {
     root: () => Promise<ProjectIpcResult<{ root: string; projects: string }>>;
     list: () => Promise<ProjectIpcResult<{ projects: ProjectSummary[]; recents: ProjectSummary[]; root: string; projectsDir?: string }>>;
     create: (payload: { name: string; companyId?: CompanyId; template?: SceneTemplate | null; directory?: string }) => Promise<ProjectIpcResult<ProjectOpenResult>>;
     open: (projectPath: string) => Promise<ProjectIpcResult<ProjectOpenResult>>;
-    save: (payload: { path: string; scene: SceneTemplate }) => Promise<ProjectIpcResult<ProjectSummary>>;
+    save: (payload: { path: string; scene: SceneTemplate; thumbnail?: Uint8Array | null }) => Promise<ProjectIpcResult<ProjectSummary>>;
     reveal: (projectPath: string) => Promise<ProjectIpcResult<{ revealed: boolean }>>;
     delete: (projectPath: string) => Promise<ProjectIpcResult<{ path: string }>>;
     rename: (payload: { path: string; name: string }) => Promise<ProjectIpcResult<ProjectSummary>>;
@@ -270,4 +280,49 @@ export function dismissAppWindowClose() {
   void api().catch((error: unknown) => {
     console.error("Failed to dismiss the close request:", error);
   });
+}
+
+/** 현재 일렉트론 창을 최소화한다. */
+export function minimizeAppWindow() {
+  const api = window.electronApp?.minimizeWindow;
+  if (!api) return;
+  void api().catch((error: unknown) => {
+    console.error("Failed to minimize the window:", error);
+  });
+}
+
+/** 현재 창을 최대화하거나 이전 크기로 되돌린다. 최대화 여부를 돌려준다. */
+export function toggleMaximizeAppWindow() {
+  const api = window.electronApp?.toggleMaximizeWindow;
+  if (!api) return Promise.resolve(false);
+  return api().catch((error: unknown) => {
+    console.error("Failed to toggle the window maximize state:", error);
+    return false;
+  });
+}
+
+/** 현재 창을 닫는다. 저장 확인은 메인 프로세스의 close 흐름을 그대로 탄다. */
+export function closeCurrentAppWindow() {
+  const api = window.electronApp?.closeWindow;
+  if (!api) return;
+  void api().catch((error: unknown) => {
+    console.error("Failed to close the window:", error);
+  });
+}
+
+/** 현재 창이 최대화되어 있는지 읽는다. */
+export function isAppWindowMaximized() {
+  const api = window.electronApp?.isWindowMaximized;
+  if (!api) return Promise.resolve(false);
+  return api().catch((error: unknown) => {
+    console.error("Failed to read the window maximize state:", error);
+    return false;
+  });
+}
+
+/** 창 최대화 상태 변화를 구독한다. */
+export function onAppWindowMaximizeChange(callback: (maximized: boolean) => void) {
+  const api = window.electronApp?.onWindowMaximizeChange;
+  if (!api) return () => {};
+  return api(callback);
 }

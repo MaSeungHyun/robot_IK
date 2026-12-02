@@ -5,6 +5,7 @@ import ProjectCreateHost from "@/ui/project/ProjectCreateHost";
 import { useProjectSession } from "@/hooks/useProjectSession";
 import { useNativeWindowTitle } from "@/hooks/useNativeWindowTitle";
 import { useCompanyStore } from "@/stores/useCompanyStore";
+import { useProjectStore } from "@/stores/useProjectStore";
 import { revealAppWindow, syncTitleBarOverlay } from "@/lib/appWindow";
 import { isElectron } from "@/lib/isElectron";
 
@@ -16,6 +17,13 @@ export default function ProjectManagerWindow() {
 
   useEffect(() => {
     if (isElectron()) syncTitleBarOverlay();
+  }, []);
+
+  // 편집기 창에서 저장·이름 변경한 결과(썸네일, 수정 시간)를 창으로 돌아올 때 반영한다.
+  useEffect(() => {
+    const refresh = () => void useProjectStore.getState().refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, []);
 
   useEffect(() => {

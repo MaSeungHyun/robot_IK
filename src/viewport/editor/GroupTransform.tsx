@@ -7,6 +7,7 @@ import { selectedIds, useSceneStore } from "@/stores/useSceneStore";
 import { useModalTransformStore } from "@/stores/useModalTransformStore";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
 import { SIMULATOR_CONFIG } from "@/constants/simulatorLayout";
+import { TRANSFORM_CONTROLS_SIZE } from "@/constants/viewport";
 import { editableGroups } from "@/viewport/editor/editableRegistry";
 import { useRotateReadout } from "@/viewport/editor/useRotateReadout";
 import { useTransformControlsOverlay } from "@/viewport/useOverlayHelper";
@@ -107,7 +108,7 @@ export default function GroupTransform() {
         showX={tool === "translate"}
         showY={tool === "rotate"}
         showZ={tool === "translate"}
-        size={0.75}
+        size={TRANSFORM_CONTROLS_SIZE}
         onMouseDown={() => { start.current = capture(); if (tool === "rotate") rotateReadout.begin(pivot); }}
         onObjectChange={() => { preview(); if (tool === "rotate") rotateReadout.update(pivot); }}
         onMouseUp={() => {

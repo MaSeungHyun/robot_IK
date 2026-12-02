@@ -11,6 +11,9 @@ export default function ProjectCreateHost() {
   const catalog = useCompanyStore((state) => state.catalog);
   const creating = useProjectStore((state) => state.creating);
   const busy = useProjectStore((state) => state.busy);
+  const projects = useProjectStore((state) => state.projects);
+  const error = useProjectStore((state) => state.error);
+  const clearError = useProjectStore((state) => state.clearError);
   const projectsDir = useProjectStore((state) => state.projectsDir);
   const createProject = useProjectStore((state) => state.createProject);
   const closeCreateDialog = useProjectStore((state) => state.closeCreateDialog);
@@ -21,6 +24,8 @@ export default function ProjectCreateHost() {
     return [blankSceneTemplate(), ...list];
   }, [catalog]);
 
+  const takenNames = useMemo(() => new Set(projects.map((project) => project.name.trim().toLowerCase())), [projects]);
+
   return (
     <>
       <CreateProjectDialog
@@ -28,6 +33,9 @@ export default function ProjectCreateHost() {
         templates={templates}
         defaultLocation={projectsDir || ""}
         busy={busy}
+        takenNames={takenNames}
+        error={creating ? error : null}
+        onClearError={clearError}
         onClose={closeCreateDialog}
         onBrowse={chooseLocation}
         onCreate={async (name, template, directory) => {

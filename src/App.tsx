@@ -4,7 +4,6 @@ import StartupOverlay from "@/ui/Hud/StartupOverlay";
 import CompanyLoginGate from "@/ui/Auth/CompanyLoginGate";
 import ProjectBrowser from "@/ui/project/ProjectBrowser";
 import ProjectCreateHost from "@/ui/project/ProjectCreateHost";
-import AppTitleBar from "@/ui/project/AppTitleBar";
 import { useProjectSession } from "@/hooks/useProjectSession";
 import { useProjectShortcuts } from "@/hooks/useProjectShortcuts";
 import { useNativeWindowTitle } from "@/hooks/useNativeWindowTitle";
@@ -25,7 +24,6 @@ function App() {
       aria-label="시뮬레이션 작업 영역"
       className="relative h-dvh w-full min-w-0 overflow-hidden bg-slate-950 text-white"
     >
-      {isElectron() && <AppTitleBar />}
       <Viewport />
       <Hud />
       <CompanyLoginGate />

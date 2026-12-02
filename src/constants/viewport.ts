@@ -15,9 +15,12 @@ export const INSTANCE_SECTOR_SIZE = 24;
 export const INSTANCE_SYNC_PRIORITY = 0.75;
 
 
-/** Rotate-gizmo angle readout: ground wedge radius (m), height above the floor (m) and colour. */
+/** drei TransformControls size prop; shared by gizmos and the rotate readout wedge. */
+export const TRANSFORM_CONTROLS_SIZE = 0.75;
+
+/** Rotate-gizmo angle readout: lift (m) above the object, tessellation and colour.
+ *  Wedge radius is not a constant: it follows the TransformControls ring scale. */
 export const ROTATE_READOUT = {
-  radius: 1.4,
   lift: 0.04,
   segments: 64,
   color: "#22d3ee",

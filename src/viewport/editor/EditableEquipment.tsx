@@ -9,6 +9,7 @@ import type { SceneEquipment } from "@/types/layout";
 import { selectedIds, useSceneStore } from "@/stores/useSceneStore";
 import { useShallow } from "zustand/react/shallow";
 import { SIMULATOR_CONFIG } from "@/constants/simulatorLayout";
+import { TRANSFORM_CONTROLS_SIZE } from "@/constants/viewport";
 import { isSelectionClick } from "@/viewport/selection/isSelectionClick";
 import { isBlockedByTransformGizmo, nextEquipmentIdAlongRay } from "@/viewport/selection/selectAlongRay";
 import { editableGroups } from "@/viewport/editor/editableRegistry";
@@ -144,7 +145,7 @@ export default function EditableEquipment({
           showX={tool === "translate"}
           showY={tool === "rotate"}
           showZ={tool === "translate"}
-          size={0.75}
+          size={TRANSFORM_CONTROLS_SIZE}
           onMouseDown={() => {
             if (tool === "rotate") rotateReadout.begin(object);
           }}

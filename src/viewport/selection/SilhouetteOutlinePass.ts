@@ -34,12 +34,13 @@ import { isWebGPURenderer } from "@/viewport/renderer/createRenderer";
 import { trackGpuJob } from "@/lib/three/rendererLifecycle";
 import {
   OUTLINE_ADD_CLAMP,
+  OUTLINE_AA_PX,
   OUTLINE_CORE_ADD_CLAMP,
   OUTLINE_CORE_WIDTH_PX,
-  OUTLINE_GLOW_GAIN,
-  OUTLINE_GLOW_OPACITY,
-  OUTLINE_GLOW_SHARP,
-  OUTLINE_GLOW_WIDTH_PX,
+  OUTLINE_SEARCH_PX,
+  OUTLINE_SIDE_WIDTH_PX,
+} from "@/viewport/selection/outlineStyle";
+import {
   hasActiveOutlines,
   registeredOutlines,
   type SelectionOutline,
@@ -105,7 +106,8 @@ void main() {
     : orthographicDepthToViewZ(sceneDepth, near, far);
   float eps = max(1e-4, abs(vViewZ) * 0.002);
   if (vViewZ < sceneViewZ - eps) discard;
-  gl_FragColor = vec4(1.0);
+  // r = coverage, g = view Z (for depth-crease strokes inside the selection).
+  gl_FragColor = vec4(1.0, vViewZ, 0.0, 1.0);
 }
 `;
 
@@ -124,46 +126,60 @@ uniform vec2 texelSize;
 uniform vec3 glowColor;
 uniform vec3 coreColor;
 uniform float coreWidth;
-uniform float glowWidth;
-uniform float glowOpacity;
+uniform float sideWidth;
 varying vec2 vUv;
 
-float sampleMask(vec2 uv) {
-  return texture2D(tMask, clamp(uv, 0.0, 1.0)).r;
+vec4 sampleMask(vec2 uv) {
+  return texture2D(tMask, clamp(uv, 0.0, 1.0));
 }
 
-/** Smooth halo: weighted disc average of the mask (centre-weighted falloff), ~0.5 at a straight edge. */
-float haloAverage(vec2 uv, float radius, float sharp) {
-  float acc = 0.0;
-  float total = 0.0;
-  for (int r = 1; r <= 4; r++) {
-    float t = float(r) / 4.0;
-    float w = exp(-t * t * sharp);
-    float stagger = mod(float(r), 2.0) * 0.5;
-    for (int d = 0; d < 12; d++) {
-      float a = 6.28318530718 * (float(d) + stagger) / 12.0;
-      acc += w * sampleMask(uv + vec2(cos(a), sin(a)) * radius * t * texelSize);
-      total += w;
+/** Signed distance (px) to the outer mask edge or an internal depth crease. Negative inside. */
+float edgeDistance(vec2 uv) {
+  vec4 self = sampleMask(uv);
+  bool inside = self.r > 0.5;
+  float z0 = self.g;
+  float thresh = max(0.03, abs(z0) * 0.003);
+  float dist = ${OUTLINE_SEARCH_PX.toFixed(1)};
+  for (int d = 0; d < 12; d++) {
+    float a = 6.28318530718 * (float(d) + 0.5) / 12.0;
+    vec2 dir = vec2(cos(a), sin(a));
+    float zPrev = z0;
+    float zPrev2 = z0;
+    for (int s = 1; s <= ${OUTLINE_SEARCH_PX}; s++) {
+      vec4 probe = sampleMask(uv + dir * float(s) * texelSize);
+      bool cover = probe.r > 0.5;
+      if (cover != inside) {
+        dist = min(dist, float(s) - 0.5);
+        break;
+      }
+      if (inside && cover && s >= 2 && abs(zPrev2 + probe.g - 2.0 * zPrev) > thresh) {
+        dist = min(dist, float(s) - 1.0);
+        break;
+      }
+      zPrev2 = zPrev;
+      zPrev = probe.g;
     }
   }
-  return acc / total;
+  return inside ? -dist : dist;
 }
 
 void main() {
   vec4 scene = texture2D(tScene, vUv);
-  float body = sampleMask(vUv);
-  float halo = smoothstep(0.0, 1.0, clamp(haloAverage(vUv, glowWidth, ${OUTLINE_GLOW_SHARP.toFixed(2)}) * ${OUTLINE_GLOW_GAIN.toFixed(2)}, 0.0, 1.0));
-  float glow = halo * (1.0 - body);
-  // Core line from smooth disc coverage instead of a binary dilation: anti-aliased edge, no stair-steps.
-  float core = smoothstep(0.0, 0.3, haloAverage(vUv, coreWidth * 1.4, 0.4)) * (1.0 - body);
-  // Soft-clamped add after AgX: glow stays saturated blue, core can stay a bright light-cyan.
-  // Keep outline coverage in the alpha so the glow is visible over a transparent
-  // clear / grid-gap (scene.a == 0). Otherwise only grid-line pixels show spikes.
-  float coverage = max(glow, core);
-  vec3 glowAdd = glowColor * glow * glowOpacity;
+  float sd = abs(edgeDistance(vUv));
+  float aa = ${OUTLINE_AA_PX.toFixed(2)};
+  float halfCore = coreWidth * 0.5;
+  float outer = halfCore + sideWidth;
+  float core = 1.0 - smoothstep(halfCore - aa * 0.5, halfCore + aa * 0.5, sd);
+  float band = 1.0 - smoothstep(outer - aa * 0.5, outer + aa * 0.5, sd);
+  float side = max(band - core, 0.0);
+  // Soft-clamped add: sky-blue sides, then a sharp white core on top.
+  // Keep coverage in the alpha so the stroke stays visible over a transparent
+  // clear / grid-gap (scene.a == 0).
+  vec3 sideAdd = glowColor * side;
   vec3 coreAdd = coreColor * core;
-  vec3 result = scene.rgb + glowAdd * (1.0 - scene.rgb * ${OUTLINE_ADD_CLAMP.toFixed(2)});
+  vec3 result = scene.rgb + sideAdd * (1.0 - scene.rgb * ${OUTLINE_ADD_CLAMP.toFixed(2)});
   result = result + coreAdd * (1.0 - result * ${OUTLINE_CORE_ADD_CLAMP.toFixed(2)});
+  float coverage = max(side, core);
   gl_FragColor = vec4(result, max(scene.a, coverage));
 }
 `;
@@ -210,8 +226,7 @@ function compositeMaterial() {
       glowColor: { value: new Color() },
       coreColor: { value: new Color() },
       coreWidth: { value: 1 },
-      glowWidth: { value: 1 },
-      glowOpacity: { value: OUTLINE_GLOW_OPACITY },
+      sideWidth: { value: 1 },
     },
     vertexShader: COMPOSITE_VERT,
     fragmentShader: COMPOSITE_FRAG,
@@ -259,8 +274,7 @@ function bindComposite(outline: SelectionOutline, scene: Texture, mask: Texture,
   material.uniforms.glowColor.value.copy(outline.glow);
   material.uniforms.coreColor.value.copy(outline.core);
   material.uniforms.coreWidth.value = OUTLINE_CORE_WIDTH_PX * dpr;
-  material.uniforms.glowWidth.value = OUTLINE_GLOW_WIDTH_PX * dpr;
-  material.uniforms.glowOpacity.value = OUTLINE_GLOW_OPACITY;
+  material.uniforms.sideWidth.value = OUTLINE_SIDE_WIDTH_PX * dpr;
 }
 
 function makeMaskTarget(width: number, height: number) {
@@ -288,7 +302,7 @@ function makeColorTarget(width: number, height: number, type: TextureDataType) {
 
 /**
  * WebGL composer pass: after tone mapping, render a depth-tested selection mask and composite
- * a neon core + soft glow around the visible outer silhouette.
+ * a thin white core with a sky-blue line on each side of the visible outer silhouette.
  */
 export class SilhouetteOutlinePass extends Pass {
   needsDepthTexture = true;
@@ -397,9 +411,9 @@ export function preloadWebGPUOutlines() {
   return gpuLoading;
 }
 
-function bindCssWidths(core: { value: number }, glow: { value: number }, dpr: number) {
+function bindCssWidths(core: { value: number }, side: { value: number }, dpr: number) {
   core.value = OUTLINE_CORE_WIDTH_PX * dpr;
-  glow.value = OUTLINE_GLOW_WIDTH_PX * dpr;
+  side.value = OUTLINE_SIDE_WIDTH_PX * dpr;
 }
 
 /**

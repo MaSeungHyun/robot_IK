@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter/wght.css";
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+
 
 /* electron/main.cjs TITLE_BAR_HEIGHT 와 같아야 한다 */
 :root {
@@ -11,6 +14,12 @@
   --titlebar-controls-fallback: 138px;
   /* 맥 신호등 영역 너비: 왼쪽 16 + 버튼 12×3 + 간격 8×2 + 오른쪽 16. env(titlebar-area-x) 가 없을 때 로고가 겹치지 않게 비워 둔다 */
   --titlebar-traffic-lights: 84px;
+  /* 편집기 헤더(타이틀바 겸용). 기존 타이틀바 32px와 헤더 40px 중 큰 쪽 */
+  --editor-header-height: 40px;
+  -webkit-user-select: none; /* Safari, Chrome */
+  -moz-user-select: none;    /* Firefox */
+  -ms-user-select: none;     /* IE, Edge */
+  user-select: none;         /* 표준 */
 }
 
 @theme static {
@@ -45,6 +54,8 @@
 
   
   --color-tracking-pulse: #3060a4;
+
+  --font-sans: "Inter", "Inter Variable", "Pretendard", "Pretendard Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
 
@@ -131,11 +142,12 @@
 }
 
 .titlebar-no-drag,
-.electron-window-header .titlebar-no-drag {
+.electron-window-header .titlebar-no-drag,
+.electron-editor-header .titlebar-no-drag {
   -webkit-app-region: no-drag;
 }
 
-.electron-window-header :is(
+:is(.electron-window-header, .electron-editor-header) :is(
   button,
   a,
   input,
@@ -158,6 +170,20 @@
   -webkit-app-region: no-drag;
 }
 
+/* 편집기 헤더가 타이틀바를 겸한다. 네이티브 오버레이 자리(오른쪽 큰 패딩)는 두지 않고, 창 버튼을 헤더 안에 배치한다.
+   배경은 Tailwind bg-bg-primary 를 쓰고, --titlebar-bg 로 덮지 않는다. */
+.electron-editor-header {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--editor-header-height);
+  overflow: visible;
+  -webkit-app-region: drag;
+}
+
+html, body, #root {
+  font-family: "Inter", "Inter Variable", "Pretendard", "Pretendard Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
 /* 맥: 왼쪽에 신호등 자리를 비우고, Windows 캡션 버튼용 오른쪽 여백은 쓰지 않는다 */
 .electron-window-header-mac {
   padding-left: max(var(--titlebar-traffic-lights), env(titlebar-area-x, 0px));
@@ -172,7 +198,7 @@
 
 /* 프로젝트 매니저 (Bridge 토큰). 에디터 전역 색은 바꾸지 않는다. */
 .project-manager {
-  font-family: Pretendard, "Pretendard Variable", ui-sans-serif, system-ui, sans-serif;
+  font-family: "Inter", "Inter Variable", "Pretendard", "Pretendard Variable", ui-sans-serif, system-ui, sans-serif;
   font-size: 14px;
   color: #f2f5f6;
   background-color: #0a0b0d;

@@ -5,43 +5,44 @@ import { useThumbnailStore } from "@/stores/useThumbnailStore";
 import { useWarmupStore } from "@/stores/useWarmupStore";
 import logo from "@/assets/images/logo_grapicar.png";
 import { reportSplashProgress, revealAppWindow } from "@/lib/appWindow";
+import { isElectron } from "@/lib/isElectron";
 import { useProjectStore } from "@/stores/useProjectStore";
 /** Loading stages in order: [from %, to %] of the single bar, label and the task line under it. */
 const STAGES = {
   download: {
     range: [0, 55],
-    label: "IMPORTING MODELS",
-    task: "DOWNLOADING MODELS / TEXTURES",
+    label: "Importing models",
+    task: "Downloading models and textures",
   },
   parse: {
     range: [55, 62],
-    label: "BUILDING GEOMETRY",
-    task: "PARSING MESHES / MATERIALS",
+    label: "Building geometry",
+    task: "Parsing meshes and materials",
   },
   shaders: {
     range: [62, 78],
-    label: "COMPILING SHADERS",
-    task: "EQUIPMENT MATERIALS / PIPELINES",
+    label: "Compiling shaders",
+    task: "Equipment materials and pipelines",
   },
   lighting: {
     range: [78, 90],
-    label: "COMPILING SHADERS",
-    task: "FACTORY LIGHTING / PROPS",
+    label: "Compiling shaders",
+    task: "Factory lighting and props",
   },
   post: {
     range: [90, 93],
-    label: "SETTING UP POST-PROCESSING",
-    task: "OUTLINE / EFFECT PASSES",
+    label: "Setting up post-processing",
+    task: "Outline and effect passes",
   },
   link: {
     range: [93, 96],
-    label: "LINKING PIPELINES",
-    task: "FACTORY ASSETS / SHADER LINK",
+    label: "Linking pipelines",
+    task: "Linking factory assets and shaders",
   },
   thumbnails: {
     range: [96, 100],
-    label: "BAKING THUMBNAILS",
-    task: "RENDERING EQUIPMENT PREVIEWS",
+    label: "Baking thumbnails",
+    task: "Rendering equipment previews",
   },
 } as const;
 type Stage = keyof typeof STAGES;
@@ -49,8 +50,11 @@ type Stage = keyof typeof STAGES;
 /** 완료 후 진행 바가 100%까지 채워지는 전환 시간 (ms). 아래 duration-500 과 같아야 한다 */
 const SPLASH_COMPLETE_TRANSITION_MS = 500;
 
-/** 진행 바가 100%에 도달한 뒤 메인 화면으로 넘어가기 전 유지 시간 (ms) */
+/** 진행 바가 100%에 도달한 뒤 메인 화면으로 넘어가기 전 유지 시간 (ms). 웹은 이 오버레이가 곧 로딩 화면이라 바를 잠시 보여 준다 */
 const SPLASH_COMPLETE_HOLD_MS = 400;
+
+/** 일렉트론은 별도 스플래시 창이 진행률을 보여 주므로 로딩이 끝나면 곧바로 편집기 창을 띄운다 (ms) */
+const ELECTRON_REVEAL_DELAY_MS = 100;
 
 /**
  * Full-screen startup screen: blocks the app until models are loaded, shaders are compiled and thumbnails are baked.
@@ -84,7 +88,7 @@ export default function StartupOverlay() {
   const [closing, setClosing] = useState(false);
 
   const { label, task: stageTask } = done
-    ? { label: "COMPLETE", task: "READY" }
+    ? { label: "Complete", task: "Ready" }
     : STAGES[stage];
   // While downloading, show the file actually being fetched.
   const file = item ? decodeURIComponent(item.split("?")[0].split("/").pop() ?? "") : "";
@@ -101,11 +105,12 @@ export default function StartupOverlay() {
 
   useEffect(() => {
     if (!done) return;
-    // 모델 · 셰이더 · 썸네일이 끝나면 바를 100%까지 채우고 잠시 보여 준 뒤 메인 창을 띄운다
+    // 모델 · 셰이더 · 썸네일이 끝나면 메인 창을 띄운다. 웹은 바를 100%까지 채우고 잠시 보여 준 뒤 넘어간다
+    const delay = window.electronApp ? ELECTRON_REVEAL_DELAY_MS : SPLASH_COMPLETE_TRANSITION_MS + SPLASH_COMPLETE_HOLD_MS;
     const timer = window.setTimeout(() => {
       revealAppWindow();
       setClosing(true);
-    }, SPLASH_COMPLETE_TRANSITION_MS + SPLASH_COMPLETE_HOLD_MS);
+    }, delay);
     return () => window.clearTimeout(timer);
   }, [done]);
 
@@ -128,7 +133,9 @@ export default function StartupOverlay() {
   const percent = done ? 100 : Math.min(99, Math.floor(shown));
 
   // 프로젝트 매니저에서는 워밍업 오버레이를 가리지 않는다. 백그라운드 워밍업은 계속한다.
-  if (available && browsing) return null;
+  // 일렉트론은 별도 스플래시 창이 진행률을 보여 주므로 창 안 오버레이는 그리지 않는다.
+  // 진행률 보고와 준비 신호(revealAppWindow)는 위의 effect 가 그대로 보낸다.
+  if (isElectron() || (available && browsing)) return null;
 
   return (
     <div
@@ -193,7 +200,7 @@ export default function StartupOverlay() {
         </div>
         <div className="mt-3 flex min-h-5 justify-between gap-4 text-text-primary/45">
           <span className="min-w-0 flex-1 truncate lowercase">{task}</span>
-          <span className="shrink-0">{done ? "" : "PLEASE WAIT"}</span>
+          <span className="shrink-0">{done ? "" : "Please wait…"}</span>
         </div>
       </div>
     </div>

@@ -10,6 +10,7 @@ import { stop } from "@/stores/actions/playback";
 import { useCompanyStore } from "@/stores/useCompanyStore";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useSimulationStore } from "@/stores/useSimulationStore";
+import { renderMinimapThumbnail } from "@/viewport/minimap/minimapThumbnail";
 import type { CompanyId } from "@/types/company";
 import type { ProjectSummary } from "@/types/project";
 import type { SceneTemplate } from "@/types/sceneTemplate";
@@ -33,9 +34,13 @@ function applyScene(scene: SceneTemplate) {
   loadTemplateProgressive(scene);
 }
 
-/** 매니저 창에서는 장면을 이 창에 올리지 않고 편집기 창을 연다. */
-function launchEditorIfManager(projectPath: string) {
-  return isElectronManagerWindow() && openProjectEditorWindow(projectPath);
+/**
+ * 매니저·편집기 창에서 프로젝트를 열거나 만들면 장면을 이 창에 올리지 않고 프로젝트마다 편집기 창을 따로 연다.
+ * (이미 열려 있으면 메인 프로세스가 그 창으로 포커스한다.) inPlace 는 편집기 창이 시작할 때 받은 프로젝트를 자기 창에 올릴 때만 쓴다.
+ */
+function launchEditorIfManager(projectPath: string, inPlace = false) {
+  if (inPlace) return false;
+  return (isElectronManagerWindow() || isElectronEditorWindow()) && openProjectEditorWindow(projectPath);
 }
 
 interface ProjectState {
@@ -59,7 +64,7 @@ interface ProjectState {
   bootstrap: () => Promise<void>;
   refresh: () => Promise<void>;
   createProject: (name: string, template: SceneTemplate | null, directory?: string) => Promise<boolean>;
-  openProject: (projectPath: string) => Promise<boolean>;
+  openProject: (projectPath: string, options?: { inPlace?: boolean }) => Promise<boolean>;
   pickProject: () => Promise<boolean>;
   saveProject: () => Promise<boolean>;
   revealProject: (projectPath?: string) => Promise<boolean>;
@@ -102,9 +107,13 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     pendingLeavePath = null;
     switch (action) {
       case "browse":
-        finalizeCloseToBrowser();
         // 편집기 창에서는 같은 창에 목록을 그리지 않고, 창을 닫아 매니저를 다시 띄운다.
-        if (isElectronEditorWindow()) allowAppWindowClose("close");
+        // 창이 닫히면 장면·시뮬레이션은 함께 사라지므로 먼저 비우지 않는다 (비우다 실패해도 닫기는 진행되게).
+        if (isElectronEditorWindow()) {
+          allowAppWindowClose("close");
+          return;
+        }
+        finalizeCloseToBrowser();
         return;
       case "create":
         set({ creating: true, error: null });
@@ -117,6 +126,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         }
         return;
       case "switchCompany":
+        if (isElectronEditorWindow() && switchCompanyWindow()) return;
         finalizeCloseToBrowser();
         if (switchCompanyWindow()) return;
         useCompanyStore.getState().clearCompany();
@@ -155,10 +165,16 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       return;
     }
     if (get().busy) return;
+    // 편집기 창은 매니저에서 프로젝트를 열고 난 뒤 만들어지므로 마이그레이션·목록은 이미 끝났다.
+    // 열기(openProject)가 목록을 불러왔다면 같은 디스크 읽기(썸네일 포함)를 다시 하지 않는다.
+    if (isElectronEditorWindow() && get().root) {
+      set({ ready: true, browsing: false, busy: false, available: true });
+      return;
+    }
     set({ busy: true, error: null, available: true });
     try {
       const companyId = useCompanyStore.getState().companyId ?? undefined;
-      await client.migrate({ templates: templatesForCompany(companyId ?? null), companyId });
+      if (!isElectronEditorWindow()) await client.migrate({ templates: templatesForCompany(companyId ?? null), companyId });
       const list = await client.list();
       set({
         projects: list.projects,
@@ -209,13 +225,13 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       return false;
     }
   },
-  openProject: async (projectPath) => {
+  openProject: async (projectPath, options) => {
     const client = projectClient();
     if (!client) return false;
     set({ busy: true, error: null });
     try {
       const opened = await client.open(projectPath);
-      if (launchEditorIfManager(opened.path)) {
+      if (launchEditorIfManager(opened.path, options?.inPlace)) {
         set({ busy: false });
         await get().refresh();
         return true;
@@ -264,7 +280,9 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         name: current.name,
         description: "프로젝트 장면입니다.",
       });
-      const saved = await client.save({ path: current.path, scene });
+      // 썸네일은 부가 정보라 만들지 못해도 저장은 계속한다.
+      const thumbnail = await renderMinimapThumbnail().catch(() => null);
+      const saved = await client.save({ path: current.path, scene, thumbnail });
       set({ current: { ...current, ...saved }, dirty: false, lastSavedAt: saved.updatedAt, busy: false });
       await get().refresh();
       return true;
@@ -340,7 +358,14 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       return null;
     }
   },
-  openCreateDialog: () => get().requestLeave("create"),
+  // 편집기 창에서 새 프로젝트는 새 창으로 열리므로 현재 프로젝트를 떠나지 않는다 (저장 확인 불필요)
+  openCreateDialog: () => {
+    if (isElectronEditorWindow()) {
+      set({ creating: true, error: null });
+      return;
+    }
+    get().requestLeave("create");
+  },
   closeCreateDialog: () => set({ creating: false }),
   closeToBrowser: () => get().requestLeave("browse"),
   requestLeave: (action, projectPath) => {

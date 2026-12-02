@@ -10,6 +10,7 @@ import { useSceneStore } from "@/stores/useSceneStore";
 import { editableGroups, lastPointer } from "@/viewport/editor/editableRegistry";
 import { useLivePoseStore } from "@/stores/useLivePoseStore";
 import { assignOverlayLayer } from "@/viewport/overlayLayer";
+import { useRotateReadout } from "@/viewport/editor/useRotateReadout";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
 import { isImeKey, isTypingInField } from "@/lib/keyboard";
 
@@ -60,6 +61,7 @@ export default function ModalTransform() {
   const camera = useThree((state) => state.camera);
   const get = useThree((state) => state.get);
   const session = useModalTransformStore((state) => state.session);
+  const rotateReadout = useRotateReadout();
 
   // Track the pointer at all times so a session can start right under it.
   useEffect(() => {
@@ -104,6 +106,7 @@ export default function ModalTransform() {
       group.rotation.y = snapped.yaw;
     };
     const start = lastPointer.inside ? ground(lastPointer.x, lastPointer.y) : null;
+    if (session.mode === "rotate") rotateReadout.begin(group);
     // Move keeps the grab offset (a pasted copy jumps under the cursor); rotate measures from the center.
     const offset = start && !session.created ? { x: origin.x - start.x, z: origin.z - start.z } : { x: 0, z: 0 };
     const startAngle = start ? Math.atan2(start.x - origin.x, start.z - origin.z) : 0;
@@ -122,6 +125,7 @@ export default function ModalTransform() {
     const apply = (event: PointerEvent | { clientX: number; clientY: number; shiftKey: boolean }) => {
       applyRaw(event);
       lineSnap();
+      if (session.mode === "rotate") rotateReadout.update(group);
     };
     const applyRaw = (event: PointerEvent | { clientX: number; clientY: number; shiftKey: boolean }) => {
         pointer = { clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey };
@@ -238,6 +242,7 @@ export default function ModalTransform() {
       window.removeEventListener("keydown", key, true);
       element.removeEventListener("contextmenu", menu);
       if (controls) controls.enabled = wasEnabled;
+      rotateReadout.end();
       useLivePoseStore.getState().clear(session.id);
       canvas.style.cursor = cursor;
     };
@@ -250,6 +255,11 @@ export default function ModalTransform() {
   }, [editing]);
 
   const axis = useModalTransformStore((state) => state.axis);
-  if (!session || session.mode !== "move" || !axis) return null;
-  return <AxisGuide axis={axis} x={session.origin.x} z={session.origin.z} />;
+  if (!session) return null;
+  return (
+    <>
+      {session.mode === "rotate" && rotateReadout.readout}
+      {session.mode === "move" && axis && <AxisGuide axis={axis} x={session.origin.x} z={session.origin.z} />}
+    </>
+  );
 }

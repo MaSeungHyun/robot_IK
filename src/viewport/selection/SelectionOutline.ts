@@ -13,38 +13,29 @@ import {
 import type { SceneInstances } from "@/viewport/instancing/SceneInstances";
 import { outlineWarmupMaterials } from "@/viewport/selection/SilhouetteOutlinePass";
 
-/** 선택 아웃라인 글로우 색 (채도 있는 딥 블루 후광). */
-export const OUTLINE_COLOR = 0x2a6bff;
+import {
+  OUTLINE_ADD_CLAMP,
+  OUTLINE_AA_PX,
+  OUTLINE_COLOR,
+  OUTLINE_CORE_ADD_CLAMP,
+  OUTLINE_CORE_COLOR,
+  OUTLINE_CORE_MIX,
+  OUTLINE_CORE_WIDTH_PX,
+  OUTLINE_SEARCH_PX,
+  OUTLINE_SIDE_WIDTH_PX,
+} from "@/viewport/selection/outlineStyle";
 
-/** 보이는 실루엣 코어 색 (얇고 선명한 라이트 시안, 거의 흰색에 가깝게 빛남). */
-export const OUTLINE_CORE_COLOR = 0xd8f4ff;
-
-/** 커스텀 아웃라인 색을 코어로 밝힐 때 흰색으로 섞는 비율. */
-export const OUTLINE_CORE_MIX = 0.55;
-
-/** 코어 선 두께 (CSS 픽셀). 얇고 선명하게. */
-export const OUTLINE_CORE_WIDTH_PX = 3.5;
-
-/** 글로우 후광 두께 (CSS 픽셀). 코어보다 넓고 부드럽게 바깥으로 번지게. */
-export const OUTLINE_GLOW_WIDTH_PX = 36;
-
-/** 보이는 실루엣 글로우 불투명도. */
-export const OUTLINE_GLOW_OPACITY = 1;
-
-/** 글로우 디스크 가중 샤프니스. 낮을수록 바깥 링이 살아 폴오프가 부드럽다. */
-export const OUTLINE_GLOW_SHARP = 1.35;
-
-/** 글로우 커버리지 게인. */
-export const OUTLINE_GLOW_GAIN = 2.8;
-
-/**
- * 가산 글로우를 부드럽게 클램프하는 계수. 0이면 순수 가산(흰색으로 클립), 1이면 스크린 블렌드.
- * 글로우는 이 값으로 블루 채도를 유지하고, 코어는 OUTLINE_CORE_ADD_CLAMP로 더 밝게 더한다.
- */
-export const OUTLINE_ADD_CLAMP = 0.8;
-
-/** 코어 가산 클램프. 글로우보다 낮춰 라이트 시안 선이 밝게 보이게 한다. */
-export const OUTLINE_CORE_ADD_CLAMP = 0.25;
+export {
+  OUTLINE_ADD_CLAMP,
+  OUTLINE_AA_PX,
+  OUTLINE_COLOR,
+  OUTLINE_CORE_ADD_CLAMP,
+  OUTLINE_CORE_COLOR,
+  OUTLINE_CORE_MIX,
+  OUTLINE_CORE_WIDTH_PX,
+  OUTLINE_SEARCH_PX,
+  OUTLINE_SIDE_WIDTH_PX,
+};
 
 /** 선택이 바뀐 뒤 비인스턴스 메시(스캐너·도어·AMR 램프 등)를 다시 찾는 첫 간격 (프레임). 비동기 로드로 늦게 붙는 메시를 잡는다. */
 const DIRECT_RESCAN_FIRST_FRAMES = 15;
@@ -68,8 +59,9 @@ export function hasActiveOutlines() {
 /**
  * Screen-space silhouette of the visible part of the selected object (union of all its meshes).
  * A mask pass draws only the selected meshes, depth-tested against the scene so occluded
- * surfaces are excluded; edge-detect / dilate of that mask produces a bright core line and a
- * soft glow outside the outer silhouette. Interior mesh edges are not drawn.
+ * surfaces are excluded; a signed-distance stroke of that mask produces a thin white core
+ * with a sky-blue line on each side of the silhouette, including depth creases inside the
+ * selection (e.g. rack posts in front of shelves).
  * Several instances (selection + linked equipment) can be active at once, each with its own colour.
  */
 export class SelectionOutline {
@@ -97,7 +89,7 @@ export class SelectionOutline {
   private geometries = new Map<BufferGeometry, BufferGeometry>();
   private sceneRoot: Object3D | null = null;
 
-  /** `color`: outline colour (default: neon cyan-blue). Linked equipment passes its own colour. */
+  /** `color`: outline side colour (default: sky blue). Linked equipment passes its own colour. */
   constructor(color: ColorRepresentation = OUTLINE_COLOR) {
     this.glow.set(color);
     if (this.glow.getHex() === OUTLINE_COLOR) this.core.set(OUTLINE_CORE_COLOR);
@@ -165,6 +157,7 @@ export class SelectionOutline {
     for (const [source, proxy] of this.proxies) {
       if (!proxy.visible) continue;
       proxy.matrixWorld.copy(source.matrixWorld);
+      if (isInstanced(source) && isInstanced(proxy)) syncInstanceMatrices(source, proxy);
       const from = source.morphTargetInfluences;
       const to = proxy.morphTargetInfluences;
       if (from && to) for (let i = 0; i < from.length && i < to.length; i++) to[i] = from[i];
@@ -176,9 +169,11 @@ export class SelectionOutline {
   }
 
   /**
-   * Real (non-instanced) meshes under each selected `userData.sceneId` group. Instanced sources are
-   * hidden (visible=false) and skipped; helper overlays tagged `userData.noOutline` and transparent
-   * meshes (range discs, beams) are skipped; nested objects with another sceneId are not descended.
+   * Meshes under each selected `userData.sceneId` group, including model-local InstancedMesh
+   * (AS/RS posts/decks, GLB instancing). SceneInstances already hides and reports source meshes
+   * via forEachSelected; those hidden sources are added there, not here. Helper overlays tagged
+   * `userData.noOutline` and transparent meshes (range discs, beams) are skipped; nested objects
+   * with another sceneId are not descended.
    */
   private collectDirect(ids: readonly string[], full: boolean) {
     this.direct = [];
@@ -186,7 +181,7 @@ export class SelectionOutline {
     const collect = (node: Object3D, id: string) => {
       if (!node.visible || node.userData.noOutline) return;
       if (node.userData.sceneId && node.userData.sceneId !== id) return;
-      if (node instanceof Mesh && !(node instanceof InstancedMesh)) {
+      if (node instanceof Mesh) {
         if (isOutlineSource(node)) this.direct.push(node);
       }
       for (const child of node.children) collect(child, id);
@@ -267,8 +262,19 @@ export class SelectionOutline {
   }
 }
 
+function isInstanced(mesh: Mesh): mesh is InstancedMesh {
+  return (mesh as InstancedMesh).isInstancedMesh === true;
+}
+
+function syncInstanceMatrices(source: InstancedMesh, proxy: InstancedMesh) {
+  proxy.count = source.count;
+  proxy.instanceMatrix.copy(source.instanceMatrix);
+  proxy.instanceMatrix.needsUpdate = true;
+}
+
 function isOutlineSource(node: Mesh) {
   if (node.userData.noOutline) return false;
+  if (isInstanced(node) && node.count <= 0) return false;
   const materials = Array.isArray(node.material) ? node.material : [node.material];
   // Any transparent material is a helper/decal (range discs, beams, blob shadows such as rail_shadow,
   // which is transparent at opacity 1): drawing it would outline a rectangle on the floor.
@@ -276,6 +282,17 @@ function isOutlineSource(node: Mesh) {
 }
 
 function createProxy(source: Mesh, geometry: BufferGeometry) {
+  if (isInstanced(source)) {
+    const proxy = new InstancedMesh(geometry, source.material, Math.max(1, source.count));
+    proxy.matrixAutoUpdate = false;
+    proxy.matrixWorldAutoUpdate = false;
+    proxy.frustumCulled = false;
+    proxy.castShadow = false;
+    proxy.receiveShadow = false;
+    proxy.raycast = () => {};
+    syncInstanceMatrices(source, proxy);
+    return proxy;
+  }
   const skinned = (source as SkinnedMesh).isSkinnedMesh === true;
   const proxy = skinned ? new SkinnedMesh(geometry) : new Mesh(geometry);
   if (skinned) {

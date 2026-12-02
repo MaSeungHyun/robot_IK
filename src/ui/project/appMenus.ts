@@ -9,7 +9,6 @@ import { selectedIds, useSceneStore } from "@/stores/useSceneStore";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
 import { useWalkModeStore } from "@/stores/useWalkModeStore";
-import { downloadSceneTemplate } from "@/stores/actions/exportSceneTemplate";
 
 export const isMac = isElectron() && isMacAppWindow();
 export const menuMod = isMac ? "⌘" : "Ctrl+";
@@ -68,48 +67,64 @@ export function managerMenus(state: MenuState, onAbout: () => void, onShortcuts:
 export function editorMenus(state: MenuState, onAbout: () => void, onShortcuts: () => void): AppMenubarMenu[] {
   const viewItems: AppMenubarMenu["items"] = [
     {
-      label: state.minimap ? "미니맵 숨기기" : "미니맵 보기",
+      type: "checkbox",
+      label: "미니맵",
+      checked: () => useViewportSettingsStore.getState().minimap,
       onSelect: () => useViewportSettingsStore.getState().toggleMinimap(),
     },
   ];
   if (import.meta.env.DEV) {
     viewItems.push({
-      label: state.perfOverlay ? "성능 오버레이 숨기기" : "성능 오버레이 보기",
+      type: "checkbox",
+      label: "성능 오버레이",
       shortcut: "Shift+P",
+      checked: () => useViewportSettingsStore.getState().perfOverlay,
       onSelect: () => useViewportSettingsStore.getState().togglePerfOverlay(),
     });
   }
   viewItems.push(
     {
-      label: state.webgpu ? "WebGL 렌더러 사용" : "WebGPU 렌더러 사용",
+      type: "checkbox",
+      label: "WebGPU 렌더러",
+      checked: () => useViewportSettingsStore.getState().webgpu,
       onSelect: () => useViewportSettingsStore.getState().setWebGPU(!useViewportSettingsStore.getState().webgpu),
     },
     { type: "separator" },
     {
-      label: state.walk ? "워크 모드 종료" : "워크 모드",
+      type: "checkbox",
+      label: "워크 모드",
       shortcut: state.walk ? "Esc" : undefined,
       disabled: state.editing,
+      checked: () => useWalkModeStore.getState().active,
       onSelect: () => useWalkModeStore.getState().toggle(),
     },
     {
-      label: state.autoLayoutOpen ? "자동 설계 닫기" : "자동 설계",
+      type: "checkbox",
+      label: "자동 설계",
       disabled: !state.editing,
+      checked: () => useAutoLayoutStore.getState().open,
       onSelect: () => useAutoLayoutStore.getState().setOpen(!useAutoLayoutStore.getState().open),
     },
     { type: "separator" },
     {
+      type: "checkbox",
       label: "설비 목록",
       disabled: state.editing,
+      checked: () => useHudStore.getState().inspectorTab === "equipments",
       onSelect: () => useHudStore.getState().toggleInspectorTab("equipments"),
     },
     {
+      type: "checkbox",
       label: "상세 정보",
       disabled: state.editing,
+      checked: () => useHudStore.getState().inspectorTab === "details",
       onSelect: () => useHudStore.getState().toggleInspectorTab("details"),
     },
     {
-      label: state.dashboardOpen ? "대시보드 닫기" : "대시보드",
+      type: "checkbox",
+      label: "대시보드",
       disabled: state.editing,
+      checked: () => useDashboardStore.getState().open,
       onSelect: () => useDashboardStore.getState().setOpen(!useDashboardStore.getState().open),
     },
   );
@@ -119,15 +134,14 @@ export function editorMenus(state: MenuState, onAbout: () => void, onShortcuts: 
       label: "File",
       items: [
         { label: "새 프로젝트", disabled: state.busy, onSelect: () => useProjectStore.getState().openCreateDialog() },
-        { label: "프로젝트 닫기", disabled: state.busy || !state.hasProject, onSelect: () => useProjectStore.getState().closeToBrowser() },
-        { label: "프로젝트 목록", disabled: state.busy, onSelect: () => useProjectStore.getState().closeToBrowser() },
-        { label: "저장", shortcut: `${menuMod}S`, disabled: state.busy || !state.hasProject, onSelect: () => void useProjectStore.getState().saveProject() },
-        { label: "JSON으로 내보내기", onSelect: () => downloadSceneTemplate() },
+        { type: "separator" },
         { label: "폴더 열기", disabled: state.busy || !state.hasProject, onSelect: () => void useProjectStore.getState().revealProject() },
         { type: "separator" },
-        { label: "회사 전환", onSelect: switchCompany },
+        { label: "저장", shortcut: `${menuMod}S`, disabled: state.busy || !state.hasProject, onSelect: () => void useProjectStore.getState().saveProject() },
+        // { label: "JSON으로 내보내기", onSelect: () => downloadSceneTemplate() },
         { type: "separator" },
-        { label: "종료", onSelect: () => useProjectStore.getState().requestLeave("quit") },
+        { label: "프로젝트 닫기", disabled: !state.hasProject, onSelect: () => useProjectStore.getState().closeToBrowser() },
+        // { label: "종료", onSelect: () => useProjectStore.getState().requestLeave("quit") },
       ],
     },
     {

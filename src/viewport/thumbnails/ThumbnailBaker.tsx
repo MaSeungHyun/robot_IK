@@ -50,7 +50,7 @@ export default function ThumbnailBaker() {
     if (!settled || baked) return;
     baked = true;
     // Baked after the first frames (idle), one model per frame: the asset rail shows icons until the images arrive.
-    void whenIdle().then(bake);
+    void whenIdle(100).then(bake);
     async function bake() {
     const scenes = useModelStore.getState().scenes;
     const models: Record<string, Object3D> = {};

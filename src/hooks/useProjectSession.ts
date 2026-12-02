@@ -5,6 +5,9 @@ import { useCompanyStore } from "@/stores/useCompanyStore";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSceneStore } from "@/stores/useSceneStore";
 
+/** 편집기 창이 시작 시 받은 프로젝트를 이미 열었는지 */
+let pendingProjectOpened = false;
+
 /** Electron 프로젝트 세션: 첫 로드 시 마이그레이션·목록, 편집 시 dirty 표시, 창 닫기 확인 */
 export function useProjectSession() {
   const available = useProjectStore((state) => state.available);
@@ -15,16 +18,16 @@ export function useProjectSession() {
 
   useEffect(() => {
     if (!available || !companyId) return;
-    let cancelled = false;
     void (async () => {
+      // 편집기 창은 프로젝트 열기를 먼저 한다. 마이그레이션·목록 읽기(디스크 동기 I/O)가 장면 로딩 앞을 막지 않게
+      // (StrictMode 의 이중 effect 에서도 프로젝트는 한 번만 연다)
+      if (isElectronEditorWindow() && !pendingProjectOpened) {
+        pendingProjectOpened = true;
+        const pending = readPendingProjectPath();
+        if (pending) await useProjectStore.getState().openProject(pending, { inPlace: true });
+      }
       await bootstrap();
-      if (cancelled || !isElectronEditorWindow()) return;
-      const pending = readPendingProjectPath();
-      if (pending) await useProjectStore.getState().openProject(pending);
     })();
-    return () => {
-      cancelled = true;
-    };
   }, [available, companyId, bootstrap]);
 
   useEffect(() => {

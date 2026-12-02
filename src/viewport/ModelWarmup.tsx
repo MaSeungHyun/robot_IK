@@ -24,6 +24,8 @@ import { isRendererLive, trackGpuJob } from "@/lib/three/rendererLifecycle";
 import { warmOutlinePrograms } from "@/viewport/selection/SilhouetteOutlinePass";
 
 const TURNS: ConveyorTurn[] = ["straight", "left", "right"];
+/** 시작 워밍업이 idle 을 기다리는 최대 시간 (ms). 숨은 창에서 로딩 중이라 길게 기다릴 이유가 없다 */
+const STARTUP_IDLE_TIMEOUT_MS = 100;
 const GHOSTS: Exclude<GhostModelKind, "rail" | "transfer">[] = ["robot", "pallet", "amr", "scanner", "rack", "forklift"];
 /**
  * Ghost previews built at warm-up are kept alive (never disposed) so their compiled shader
@@ -56,7 +58,7 @@ export default function ModelWarmup() {
     const { setReady: ready, setPhase } = useWarmupStore.getState();
     setPhase("shaders");
     // Started after the first frames are on screen (idle), then compiled in frame-budget slices.
-    void whenIdle().then(() => { if (live()) warmUp(ready, setPhase); });
+    void whenIdle(STARTUP_IDLE_TIMEOUT_MS).then(() => { if (live()) warmUp(ready, setPhase); });
     function warmUp(ready: () => void, setPhase: ReturnType<typeof useWarmupStore.getState>["setPhase"]) {
     // factory.glb "Enviroment" wall / floor kit (7 webp maps): fetched now, compiled and uploaded with the factory rig below.
     const kitReady: Promise<KitMaterials | null> =

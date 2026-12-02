@@ -39,7 +39,6 @@ export default function Hud() {
       aria-label="시뮬레이션 HUD"
       className={cn(
         "pointer-events-none absolute inset-0 z-40 flex flex-col overflow-hidden [&_.simulation-panel]:pointer-events-auto",
-        electron && "electron-hud-offset",
       )}
     >
       {showAppToolbar ? <EditorAppToolbar /> : electron ? null : <Header />}

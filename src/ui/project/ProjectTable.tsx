@@ -1,102 +1,99 @@
 import { cn } from "@/lib/style";
-import Icon from "@/components/Icon";
 import type { ProjectSummary } from "@/types/project";
+import { formatDateTime, formatRelativeDay } from "@/utils/projectDate";
+import ProjectActionsMenu, { type ProjectActions } from "@/ui/project/ProjectActionsMenu";
+import ProjectCard from "@/ui/project/ProjectCard";
 import ProjectThumbnail from "@/ui/project/ProjectThumbnail";
 
-type ProjectTableProps = {
+export type ProjectViewMode = "list" | "card";
+
+type ProjectTableProps = ProjectActions & {
+  /** 이미 정렬된 목록. */
   projects: ProjectSummary[];
+  view: ProjectViewMode;
   selectedPath: string | null;
   busy?: boolean;
   onSelect: (project: ProjectSummary) => void;
-  onOpen: (project: ProjectSummary) => void;
-  onDelete: (project: ProjectSummary) => void;
 };
 
-function formatModified(value?: string) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
-}
+const HEAD = "px-3 py-1.5 font-normal";
 
-/** 전체 프로젝트 표. 수정일 내림차순, 호버 시 삭제. */
+/** 모든 프로젝트. 목록(표) 또는 카드 보기. 가로 스크롤 없이 행 영역만 세로로 스크롤한다. */
 export default function ProjectTable({
   projects,
+  view,
   selectedPath,
   busy,
   onSelect,
-  onOpen,
-  onDelete,
+  ...actions
 }: ProjectTableProps) {
-  const rows = projects.slice().sort((a, b) => {
-    const byDate = String(b.updatedAt).localeCompare(String(a.updatedAt));
-    return byDate !== 0 ? byDate : a.name.localeCompare(b.name, "ko");
-  });
+  const scroll = "min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] scrollbar-thin";
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col" aria-label="전체 프로젝트">
-      <h2 className="mb-3 shrink-0 text-[13px] font-semibold text-text-primary">모든 프로젝트</h2>
-      <div className="min-h-0 flex-1 overflow-auto rounded-[6px] border border-white/10">
-        <table className="w-full border-collapse text-left text-[13px]">
-          <thead className="sticky top-0 z-10 bg-[var(--titlebar-bg)]">
-            <tr className="border-b border-white/10 text-[12px] text-text-secondary">
-              <th className="w-20 px-3 py-2 font-medium">미리보기</th>
-              <th className="px-3 py-2 font-medium">이름</th>
-              <th className="w-48 px-3 py-2 font-medium">마지막 수정일</th>
-              <th className="w-14 px-3 py-2 font-medium"><span className="sr-only">동작</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-3 py-10 text-center text-[13px] text-offline">
-                  등록된 프로젝트가 없습니다.
-                </td>
+    <section className="flex min-h-0 flex-1 flex-col gap-1.5" aria-label="전체 프로젝트">
+      <h2 className="shrink-0 text-[13px] font-semibold text-text-secondary">모든 프로젝트</h2>
+      {projects.length === 0 ? (
+        <p className="px-3 py-10 text-center text-[13px] text-offline">등록된 프로젝트가 없습니다.</p>
+      ) : view === "card" ? (
+        <div className={scroll}>
+          <div className="grid gap-3 pb-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 220px), 1fr))" }}>
+            {projects.map((project) => (
+              <ProjectCard
+                key={project.path}
+                project={project}
+                subtitle={`${formatRelativeDay(project.updatedAt)} 수정`}
+                selected={selectedPath === project.path}
+                onSelect={onSelect}
+                onOpen={actions.onOpen}
+                overlay={<ProjectActionsMenu project={project} busy={busy} {...actions} />}
+              />
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className={scroll}>
+          <table className="w-full table-fixed border-collapse text-left text-[13px]">
+            <thead className="sticky top-0 z-10 bg-[#0a0b0d]">
+              <tr className="border-b border-white/10 text-xs text-[#7f93ab]">
+                <th className={HEAD}>이름</th>
+                <th className={cn(HEAD, "w-56")}>최근 수정한 시간</th>
+                <th className={cn(HEAD, "w-14")}>
+                  <span className="sr-only">동작</span>
+                </th>
               </tr>
-            ) : (
-              rows.map((project) => {
+            </thead>
+            <tbody>
+              {projects.map((project) => {
                 const selected = selectedPath === project.path;
                 return (
                   <tr
                     key={project.path}
                     className={cn(
-                      "group cursor-default border-b border-white/10 last:border-b-0",
-                      selected ? "bg-brand-primary/15" : "hover:bg-white/[0.03]",
+                      "h-12 cursor-default border-b border-white/[0.07]",
+                      selected ? "bg-brand-primary/10" : "hover:bg-white/[0.04]",
                     )}
                     onClick={() => onSelect(project)}
-                    onDoubleClick={() => onOpen(project)}
+                    onDoubleClick={() => actions.onOpen(project)}
                   >
-                    <td className="px-3 py-2">
-                      <div className="h-10 w-16 overflow-hidden rounded-[4px] bg-[var(--titlebar-bg)]">
-                        <ProjectThumbnail src={project.thumbnail} alt="" />
+                    <td className="px-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="h-[30px] w-11 shrink-0 overflow-hidden rounded-[3px] border border-brand-primary/30 bg-[#0f1114]">
+                          <ProjectThumbnail src={project.thumbnail} alt="" />
+                        </div>
+                        <span className="truncate text-sm font-semibold text-text-primary">{project.name}</span>
                       </div>
                     </td>
-                    <td className="max-w-0 px-3 py-2">
-                      <span className="block truncate font-medium text-text-primary">{project.name}</span>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-text-secondary">{formatModified(project.updatedAt)}</td>
-                    <td className="px-2 py-2">
-                      <button
-                        type="button"
-                        title="프로젝트 삭제"
-                        aria-label={`${project.name} 삭제`}
-                        disabled={busy}
-                        className="flex size-7 items-center justify-center rounded-[4px] text-text-secondary opacity-0 outline-none transition group-hover:opacity-100 hover:bg-white/10 hover:text-text-primary focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand-primary disabled:opacity-40"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onDelete(project);
-                        }}
-                      >
-                        <Icon icon="Trash" className="size-3.5" />
-                      </button>
+                    <td className="whitespace-nowrap px-3 text-xs text-text-secondary">{formatDateTime(project.updatedAt)}</td>
+                    <td className="px-2">
+                      <ProjectActionsMenu project={project} busy={busy} {...actions} />
                     </td>
                   </tr>
                 );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

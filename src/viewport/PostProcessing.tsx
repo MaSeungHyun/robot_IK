@@ -1,7 +1,6 @@
 import {
   SelectiveBloom,
   EffectComposer,
-  EffectComposerContext,
   ToneMapping,
   selectionContext,
 } from "@react-three/postprocessing";
@@ -37,13 +36,13 @@ const BEFORE_COMPOSER_PRIORITY = 0.9;
 const OVERLAY_PRIORITY = 3;
 
 function SilhouetteOutlineEffect() {
-  const { composer } = useContext(EffectComposerContext);
-  useLayoutEffect(() => {
-    const pass = new SilhouetteOutlinePass();
-    composer.addPass(pass);
-    return () => composer.removePass(pass);
-  }, [composer]);
-  return null;
+  // Own the Pass in React state and expose it as a <primitive> so EffectComposer
+  // walks it in JSX order (after <ToneMapping>). composer.addPass in this child
+  // useLayoutEffect would run before the parent rebuild and leave the outline
+  // in front of AgX, which then crushes the white / sky-blue stroke.
+  const [pass] = useState(() => new SilhouetteOutlinePass());
+  useLayoutEffect(() => () => pass.dispose(), [pass]);
+  return <primitive object={pass} />;
 }
 
 export default function PostProcessing({

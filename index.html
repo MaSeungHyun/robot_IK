@@ -2,7 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="preload" as="image" type="image/png" href="/splash.png" fetchpriority="high" />
+    <script>
+      // splash.png (2MB) is only needed by the splash window; login/manager/editor windows must not fetch it up front
+      if (/[?&](splash\b|window=splash\b)/.test(location.search)) {
+        var link = document.createElement("link");
+        link.rel = "preload";
+        link.as = "image";
+        link.type = "image/png";
+        link.href = "/splash.png";
+        link.setAttribute("fetchpriority", "high");
+        document.head.appendChild(link);
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Factory Simulator</title>

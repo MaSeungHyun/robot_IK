@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import logo from "@/assets/images/logo_grapicar@2x.png";
+import AppSymbol from "@/components/AppSymbol";
 import { cn } from "@/lib/style";
 import { isElectron } from "@/lib/isElectron";
 import { isMacAppWindow, syncTitleBarOverlay } from "@/lib/appWindow";
@@ -32,11 +32,7 @@ export default function AppTitleBar() {
     >
       <div className="relative flex min-h-0 min-w-0 flex-1 items-center">
         <div className="titlebar-no-drag relative z-20 flex min-w-0 items-center gap-1.5 pr-1">
-          <img
-            src={logo}
-            alt="Factory Simulator"
-            className="relative h-6 max-h-[calc(var(--titlebar-height)-6px)] w-auto object-contain object-left"
-          />
+          <AppSymbol className="ml-1 max-h-[calc(var(--titlebar-height)-6px)]" />
           <AppMenubar />
         </div>
         {title ? (

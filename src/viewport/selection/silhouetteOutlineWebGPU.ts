@@ -28,8 +28,10 @@ import {
   abs,
   agxToneMapping,
   clamp,
+  Discard,
   float,
   max,
+  min,
   orthographicDepthToViewZ,
   perspectiveDepthToViewZ,
   positionView,
@@ -45,15 +47,14 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
-import { NodeMaterial, QuadMesh, type Node } from "three/webgpu";
+import { NodeMaterial, QuadMesh } from "three/webgpu";
 import {
   OUTLINE_ADD_CLAMP,
+  OUTLINE_AA_PX,
   OUTLINE_CORE_ADD_CLAMP,
-  OUTLINE_GLOW_GAIN,
-  OUTLINE_GLOW_OPACITY,
-  OUTLINE_GLOW_SHARP,
-  registeredOutlines,
-} from "@/viewport/selection/SelectionOutline";
+  OUTLINE_SEARCH_PX,
+} from "@/viewport/selection/outlineStyle";
+import { registeredOutlines } from "@/viewport/selection/SelectionOutline";
 import { withoutOverlayLayer } from "@/viewport/overlayLayer";
 
 /** 마스크 프리컴파일용으로 씬에서 모으는 정점 속성 레이아웃 종류의 상한. 이상한 씬에서 스탠드인이 끝없이 늘지 않게 한다. */
@@ -81,7 +82,7 @@ type Compiler = AnyRenderer & {
 
 /**
  * WebGPU / TSL silhouette: render the scene to a color+depth target, draw a depth-tested
- * visible-only mask of the selection, then composite a neon core + soft outer glow.
+ * visible-only mask of the selection, then composite a thin white core with sky-blue side lines.
  *
  * WebGPU caches node builds / pipelines per render context (target format, samples, depth), so the
  * scene drawn into `sceneRT` needs its own pipelines, separate from the canvas ones. `warm()` pre-builds the
@@ -90,7 +91,7 @@ type Compiler = AnyRenderer & {
  */
 export function createWebGPUOutline(opts: {
   DEPTH_BIAS: number;
-  bindCssWidths: (core: { value: number }, glow: { value: number }, dpr: number) => void;
+  bindCssWidths: (core: { value: number }, side: { value: number }, dpr: number) => void;
 }) {
   const clearColor = new Color();
   const drawing = new Vector2(1, 1);
@@ -136,8 +137,7 @@ export function createWebGPUOutline(opts: {
   const far = uniform(1000);
   const isPerspective = uniform(1);
   const coreWidth = uniform(1);
-  const glowWidth = uniform(1);
-  const glowOpacity = uniform(OUTLINE_GLOW_OPACITY);
+  const sideWidth = uniform(1);
   const glowColor = uniform(new Vector3());
   const coreColor = uniform(new Vector3());
   const texelSize = uniform(new Vector2(1, 1));
@@ -153,8 +153,14 @@ export function createWebGPUOutline(opts: {
     );
     const viewZ = positionView.z;
     const eps = max(float(1e-4), abs(viewZ).mul(opts.DEPTH_BIAS));
-    const visible = viewZ.greaterThanEqual(sceneViewZ.sub(eps)).select(1, 0);
-    return vec4(visible, visible, visible, 1);
+    // Occluded fragments must discard, not write 0. The mask pass has depthTest
+    // off, so a later farther face of the same object (e.g. a rack shelf behind
+    // another) would otherwise overwrite a visible 1 and punch a hole. Those
+    // holes become inner core/glow lines, worse when the camera is far and many
+    // faces share a pixel. WebGL already discards here.
+    Discard(viewZ.lessThan(sceneViewZ.sub(eps)));
+    // r = coverage, g = view Z (for depth-crease strokes inside the selection).
+    return vec4(1, viewZ, 0, 1);
   })();
   maskMaterial.depthTest = false;
   maskMaterial.depthWrite = false;
@@ -163,44 +169,57 @@ export function createWebGPUOutline(opts: {
   maskMaterial.side = DoubleSide;
   maskMaterial.blending = NoBlending;
 
-  /** Smooth halo: weighted disc average of the mask (centre-weighted falloff), ~0.5 at a straight edge. */
-  const halo = (uvNode: ReturnType<typeof uv>, radius: Node<"float">, sharp: number) => {
-    const acc = float(0).toVar();
-    let total = 0;
-    for (let r = 1; r <= 4; r++) {
-      const t = r / 4,
-        w = Math.exp(-t * t * sharp),
-        stagger = (r % 2) * 0.5;
-      for (let d = 0; d < 12; d++) {
-        const a = (Math.PI * 2 * (d + stagger)) / 12;
-        const off = vec2(Math.cos(a), Math.sin(a)).mul(radius.mul(t)).mul(texelSize);
-        acc.assign(acc.add(maskTex.sample(clamp(uvNode.add(off), 0, 1)).r.mul(w)));
-        total += w;
+  /** Signed distance (px) to the outer mask edge or an internal depth crease. Negative inside. */
+  const edgeDistance = (uvNode: ReturnType<typeof uv>) => {
+    const self = maskTex.sample(clamp(uvNode, 0, 1));
+    const inside = self.r.greaterThan(0.5);
+    const z0 = self.g;
+    const thresh = max(float(0.03), abs(z0).mul(0.003));
+    const dist = float(OUTLINE_SEARCH_PX).toVar();
+    const maxDist = float(OUTLINE_SEARCH_PX);
+    for (let d = 0; d < 12; d++) {
+      const a = (Math.PI * 2 * (d + 0.5)) / 12;
+      const dir = vec2(Math.cos(a), Math.sin(a));
+      const zPrev = z0.toVar();
+      const zPrev2 = z0.toVar();
+      for (let s = 1; s <= OUTLINE_SEARCH_PX; s++) {
+        const probe = maskTex.sample(clamp(uvNode.add(dir.mul(s).mul(texelSize)), 0, 1));
+        const cover = probe.r.greaterThan(0.5);
+        const leave = inside.select(cover.select(maxDist, float(s - 0.5)), cover.select(float(s - 0.5), maxDist));
+        const second = abs(zPrev2.add(probe.g).sub(zPrev.mul(2)));
+        const crease = inside.select(cover.select(second.greaterThan(thresh).select(float(s - 1), maxDist), maxDist), maxDist);
+        const hit = s >= 2 ? min(leave, crease) : leave;
+        dist.assign(min(dist, hit));
+        zPrev2.assign(zPrev);
+        zPrev.assign(probe.g);
       }
     }
-    return acc.div(total);
+    return inside.select(dist.negate(), dist);
   };
 
   /**
-   * Outline-only accumulation of one contribution (glow or core). Two targets let the display
+   * Outline-only accumulation of one contribution (side or core). Two targets let the display
    * pass soft-clamp them differently, matching WebGL.
    */
-  function createOutlineAccum(source: Texture | null, name: string, kind: "glow" | "core") {
+  function createOutlineAccum(source: Texture | null, name: string, kind: "side" | "core") {
     const prevTex = source ? texture(source) : null;
     const material = new NodeMaterial();
     material.name = name;
     material.fragmentNode = Fn(() => {
       const uvNode = uv();
-      const body = maskTex.sample(clamp(uvNode, 0, 1)).r;
+      const sd = abs(edgeDistance(uvNode));
+      const aa = float(OUTLINE_AA_PX);
+      const halfCore = coreWidth.mul(0.5);
+      const outer = halfCore.add(sideWidth);
+      const core = float(1).sub(smoothstep(halfCore.sub(aa.mul(0.5)), halfCore.add(aa.mul(0.5)), sd));
+      const band = float(1).sub(smoothstep(outer.sub(aa.mul(0.5)), outer.add(aa.mul(0.5)), sd));
       let add;
       let coverage;
-      if (kind === "glow") {
-        const glow = smoothstep(0, 1, clamp(halo(uvNode, glowWidth, OUTLINE_GLOW_SHARP).mul(OUTLINE_GLOW_GAIN), 0, 1)).mul(float(1).sub(body));
-        add = vec3(glowColor).mul(glow).mul(glowOpacity);
-        coverage = glow;
+      if (kind === "side") {
+        const side = max(band.sub(core), 0);
+        add = vec3(glowColor).mul(side);
+        coverage = side;
       } else {
-        // Core line from smooth disc coverage instead of a binary dilation: anti-aliased edge, no stair-steps.
-        const core = smoothstep(0, 0.3, halo(uvNode, coreWidth.mul(1.4), 0.4)).mul(float(1).sub(body));
         add = vec3(coreColor).mul(core);
         coverage = core;
       }
@@ -218,8 +237,8 @@ export function createWebGPUOutline(opts: {
     return material;
   }
 
-  const glowFromClear = createOutlineAccum(null, "SilhouetteOutline.glow", "glow");
-  const glowFromAccum = glowAccumRTs.map((target, index) => createOutlineAccum(target.texture, `SilhouetteOutline.glow.from${index}`, "glow"));
+  const glowFromClear = createOutlineAccum(null, "SilhouetteOutline.glow", "side");
+  const glowFromAccum = glowAccumRTs.map((target, index) => createOutlineAccum(target.texture, `SilhouetteOutline.glow.from${index}`, "side"));
   const coreFromClear = createOutlineAccum(null, "SilhouetteOutline.core", "core");
   const coreFromAccum = coreAccumRTs.map((target, index) => createOutlineAccum(target.texture, `SilhouetteOutline.core.from${index}`, "core"));
   const outlineFromClear = glowFromClear;
@@ -417,9 +436,8 @@ export function createWebGPUOutline(opts: {
       near.value = frustum.near;
       far.value = frustum.far;
       isPerspective.value = (camera as PerspectiveCamera).isPerspectiveCamera ? 1 : 0;
-      opts.bindCssWidths(coreWidth, glowWidth, renderer.getPixelRatio());
+      opts.bindCssWidths(coreWidth, sideWidth, renderer.getPixelRatio());
       texelSize.value.set(1 / width, 1 / height);
-      glowOpacity.value = OUTLINE_GLOW_OPACITY;
 
       try {
       for (let i = 0; i < list.length; i++) {

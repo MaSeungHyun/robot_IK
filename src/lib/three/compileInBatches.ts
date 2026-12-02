@@ -1,7 +1,14 @@
 import type { Camera, Material, Object3D, Scene, Texture, WebGLRenderer } from "three";
+import { isAppWindowShown } from "@/lib/appWindow";
 
 /** Main-thread budget per frame for warm-up work (ms); the rest of the frame stays free for rendering / input. */
 export const WARMUP_BUDGET_MS = 12;
+
+/** 일렉트론 편집기 창이 아직 숨겨진 동안(스플래시가 로딩을 보여 줌)에는 프레임을 비워 둘 필요가 없어 슬라이스를 크게 잡는다 (ms) */
+export const HIDDEN_WARMUP_BUDGET_MS = 50;
+
+/** 지금 쓸 워밍업 슬라이스 예산. 사용자에게 창이 보이는 동안에는 기본값을 지켜 입력·렌더링이 끊기지 않게 한다 */
+export const warmupBudgetMs = () => (isAppWindowShown() ? WARMUP_BUDGET_MS : HIDDEN_WARMUP_BUDGET_MS);
 
 export const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -44,7 +51,7 @@ export async function compileInBatches(gl: WebGLRenderer, camera: Camera, jobs: 
           if (own) Object.defineProperty(job.scene, "traverse", own);
           else delete (job.scene as { traverse?: unknown }).traverse;
         }
-        if (performance.now() - sliceStart > WARMUP_BUDGET_MS) {
+        if (performance.now() - sliceStart > warmupBudgetMs()) {
           leave();
           try { await nextFrame(); } finally { enter(); }
           sliceStart = performance.now();
@@ -69,7 +76,7 @@ export async function initTexturesInBatches(gl: WebGLRenderer, textures: Iterabl
   let sliceStart = performance.now();
   for (const texture of textures) {
     gl.initTexture(texture);
-    if (performance.now() - sliceStart > WARMUP_BUDGET_MS) {
+    if (performance.now() - sliceStart > warmupBudgetMs()) {
       await nextFrame();
       sliceStart = performance.now();
     }

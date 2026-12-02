@@ -49,6 +49,12 @@ const PROJECT_CHANNELS = {
 
 const SET_TITLE_CHANNEL = 'simulator:set-window-title'
 
+const WINDOW_MINIMIZE_CHANNEL = 'simulator:window-minimize'
+const WINDOW_TOGGLE_MAXIMIZE_CHANNEL = 'simulator:window-toggle-maximize'
+const WINDOW_CLOSE_CHANNEL = 'simulator:window-close'
+const WINDOW_IS_MAXIMIZED_CHANNEL = 'simulator:window-is-maximized'
+const WINDOW_MAXIMIZE_CHANGED_CHANNEL = 'simulator:window-maximize-changed'
+
 const QUIT_CHANNEL = 'simulator:quit'
 
 /** electron/main.cjs 의 CLOSE_REQUESTED_CHANNEL 과 같아야 한다 */
@@ -210,6 +216,16 @@ contextBridge.exposeInMainWorld('electronApp', {
     revealRoot: () => ipcRenderer.invoke(PROJECT_CHANNELS.revealRoot),
   },
   setWindowTitle: (title) => ipcRenderer.invoke(SET_TITLE_CHANNEL, title),
+  minimizeWindow: () => ipcRenderer.invoke(WINDOW_MINIMIZE_CHANNEL).then(() => undefined),
+  toggleMaximizeWindow: () => ipcRenderer.invoke(WINDOW_TOGGLE_MAXIMIZE_CHANNEL).then((value) => Boolean(value)),
+  closeWindow: () => ipcRenderer.invoke(WINDOW_CLOSE_CHANNEL).then(() => undefined),
+  isWindowMaximized: () => ipcRenderer.invoke(WINDOW_IS_MAXIMIZED_CHANNEL).then((value) => Boolean(value)),
+  onWindowMaximizeChange: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const handler = (_event, value) => { callback(Boolean(value)) }
+    ipcRenderer.on(WINDOW_MAXIMIZE_CHANGED_CHANNEL, handler)
+    return () => ipcRenderer.removeListener(WINDOW_MAXIMIZE_CHANGED_CHANNEL, handler)
+  },
   onMenuSave: (callback) => {
     if (typeof callback !== 'function') return () => {}
     const handler = () => { callback() }

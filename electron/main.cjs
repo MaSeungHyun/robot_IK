@@ -4,8 +4,8 @@ const path = require('node:path')
 const { createSplashWindow } = require('./splashWindow.cjs')
 const { createLoginWindow } = require('./loginWindow.cjs')
 const { createManagerWindow } = require('./managerWindow.cjs')
-const { readEditorBounds, saveEditorBounds } = require('./editorBounds.cjs')
-const { registerProjectIpc } = require('./projects.cjs')
+const { readEditorBounds, saveEditorBounds, cascadeEditorBounds } = require('./editorBounds.cjs')
+const { registerProjectIpc, projectNameOf } = require('./projects.cjs')
 
 protocol.registerSchemesAsPrivileged([
   // fetch · 워커 · wasm · 공개 자산이 배포 exe 안의 dist 에서 그대로 읽히도록 권한을 연다
@@ -39,6 +39,9 @@ const TITLE_BAR_COLOR = '#121417'
 /** 타이틀바 아이콘·글자(--titlebar-fg)와 맞춤 */
 const TITLE_BAR_SYMBOL_COLOR = '#f2f5f6'
 
+/** 편집기 헤더 높이 (px). src/index.css --editor-header-height 와 같아야 한다 */
+const EDITOR_CHROME_HEIGHT = 40
+
 /** 렌더러가 첫 화면 준비를 알리는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const READY_CHANNEL = 'simulator:renderer-ready'
 
@@ -65,6 +68,12 @@ const OPEN_PROJECT_WINDOW_CHANNEL = 'simulator:open-project-window'
 
 /** 렌더러가 네이티브 창 제목을 바꿀 때 쓰는 IPC 채널 */
 const SET_TITLE_CHANNEL = 'simulator:set-window-title'
+
+const WINDOW_MINIMIZE_CHANNEL = 'simulator:window-minimize'
+const WINDOW_TOGGLE_MAXIMIZE_CHANNEL = 'simulator:window-toggle-maximize'
+const WINDOW_CLOSE_CHANNEL = 'simulator:window-close'
+const WINDOW_IS_MAXIMIZED_CHANNEL = 'simulator:window-is-maximized'
+const WINDOW_MAXIMIZE_CHANGED_CHANNEL = 'simulator:window-maximize-changed'
 
 /** 렌더러가 앱을 종료할 때 쓰는 IPC 채널 */
 const QUIT_CHANNEL = 'simulator:quit'
@@ -118,6 +127,9 @@ const TRAFFIC_LIGHT_X = 16
 /** 맥 신호등을 헤더 콘텐츠 영역(테두리 제외) 세로 중앙에 둔다 */
 const TRAFFIC_LIGHT_Y = Math.round((TITLE_BAR_OVERLAY_HEIGHT - TRAFFIC_LIGHT_SIZE) / 2)
 
+/** 편집기 헤더가 더 높아서 맥 신호등을 그 높이에 맞춰 세로 중앙에 둔다 */
+const EDITOR_TRAFFIC_LIGHT_Y = Math.round((EDITOR_CHROME_HEIGHT - TRAFFIC_LIGHT_SIZE) / 2)
+
 /** 배포 exe 의 userData 폴더 이름 (%APPDATA% 아래). 개발용 `electron .` 과 캐시 폴더를 나눠 같은 PC 에서 함께 켜도 캐시 잠금이 충돌하지 않는다 */
 const PACKAGED_USER_DATA_DIR = 'Factory Simulator'
 
@@ -127,14 +139,16 @@ for (const flag of DISABLE_BACKGROUND_THROTTLE_SWITCHES) {
   app.commandLine.appendSwitch(flag)
 }
 
-let mainWindow = null
 let loginWindow = null
 let managerWindow = null
-/** 저장 확인을 마쳤거나 로그인 복귀처럼 프로그램이 창을 닫을 때 true */
-let allowMainWindowClose = false
-/** 렌더러의 저장 확인 대화상자가 열려 있는 동안 닫기 IPC를 한 번만 보낸다 */
-let closePromptPending = false
-let splash = null
+
+/**
+ * 열려 있는 편집기 창. 키(창 id)는 프로젝트 이름이다.
+ * 같은 이름의 다른 프로젝트가 이미 열려 있으면 "이름 (2)", "이름 (3)" 처럼 번호를 붙여 구분한다.
+ * 같은 프로젝트(경로)를 다시 열면 새로 만들지 않고 기존 창으로 포커스한다.
+ * 저장 확인·스플래시·로딩 상태·창 크기 저장은 모두 이 항목(entry)별로 따로 가진다.
+ */
+const editors = new Map()
 
 /** 현재 시뮬레이터 창에 전달된 회사 id. 로그인 화면에서는 null */
 let activeCompanyId = null
@@ -142,21 +156,23 @@ let activeCompanyId = null
 /** 숨은 매니저 창을 로딩 중이면 true */
 let workspaceOpening = false
 
-/** 편집기 창을 여는 중이면 true */
-let projectOpening = false
-
 /** 앱이 종료 절차에 들어갔으면 true. 편집기를 닫아도 매니저를 다시 띄우지 않는다 */
 let isQuitting = false
 
-/** 로그인↔시뮬레이터 전환 중이면 true. 창이 잠깐 없어도 앱이 종료되지 않게 한다 */
+/** 창 정리·전환 중이면 true. 창이 잠깐 없어도 앱이 종료되지 않게 한다 */
 let transitioning = false
+
+/** 모든 편집기를 닫은 뒤 이어서 할 일. 'quit' 은 앱 종료, 'login' 은 로그인 창으로 복귀. 없으면 null */
+let pendingExit = null
+
+/** 시뮬레이션이 실행 중이라 절전을 막아 달라고 한 편집기 창들 */
+const powerSaveRequesters = new Set()
 
 /** 시뮬레이션이 실행 중일 때 쓰는 prevent-app-suspension 토큰. 없으면 null. */
 let powerSaveId = null
 
-/** 시뮬레이션이 재생 중이면 OS가 앱을 절전하지 않게 한다. 창이 닫히거나 정지면 해제한다. */
-function setSimulationPowerSave(enabled) {
-  if (enabled) {
+function refreshPowerSave() {
+  if (powerSaveRequesters.size > 0) {
     if (powerSaveId === null) powerSaveId = powerSaveBlocker.start('prevent-app-suspension')
     return
   }
@@ -165,6 +181,13 @@ function setSimulationPowerSave(enabled) {
     powerSaveBlocker.stop(powerSaveId)
   }
   powerSaveId = null
+}
+
+/** 시뮬레이션이 재생 중인 편집기가 하나라도 있으면 OS가 앱을 절전하지 않게 한다. */
+function setEditorPowerSave(entry, enabled) {
+  if (enabled) powerSaveRequesters.add(entry)
+  else powerSaveRequesters.delete(entry)
+  refreshPowerSave()
 }
 
 function isCompanyId(value) {
@@ -180,44 +203,54 @@ function isFromWindow(event, window) {
   )
 }
 
+/** IPC 를 보낸 창이 어느 편집기 창인지. 편집기 창이 아니면 null */
+function editorOf(event) {
+  for (const entry of editors.values()) {
+    if (isFromWindow(event, entry.window)) return entry
+  }
+  return null
+}
+
 function senderWindow(event) {
-  if (isFromWindow(event, mainWindow)) return mainWindow
+  const entry = editorOf(event)
+  if (entry) return entry.window
   if (isFromWindow(event, managerWindow)) return managerWindow
   if (isFromWindow(event, loginWindow)) return loginWindow
   return null
 }
 
+function editorWindows() {
+  return [...editors.values()].map((entry) => entry.window).filter((window) => window && !window.isDestroyed())
+}
+
+/** 지금 포커스가 있는 편집기 창. 없으면 가장 나중에 연 창 */
+function focusedEditor() {
+  let last = null
+  for (const entry of editors.values()) {
+    if (!entry.window || entry.window.isDestroyed()) continue
+    if (entry.window.isFocused()) return entry
+    last = entry
+  }
+  return last
+}
+
 function visibleWindow() {
-  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) return mainWindow
   if (managerWindow && !managerWindow.isDestroyed() && managerWindow.isVisible()) return managerWindow
+  // 아직 스플래시가 끝나지 않은 편집기는 포커스 대상으로 쓰지 않는다
+  for (const entry of editors.values()) {
+    if (entry.revealed && entry.window && !entry.window.isDestroyed() && entry.window.isVisible()) return entry.window
+  }
   if (loginWindow && !loginWindow.isDestroyed() && loginWindow.isVisible()) return loginWindow
-  if (splash && !splash.isDestroyed()) return splash
+  if (startupSplash.window && !startupSplash.window.isDestroyed()) return startupSplash.window
+  for (const entry of editors.values()) {
+    const splash = entry.splash && entry.splash.window
+    if (splash && !splash.isDestroyed()) return splash
+  }
   return null
 }
 
 function closeWindow(window) {
   if (window && !window.isDestroyed()) window.close()
-}
-
-function requestRendererClose(window, reason) {
-  if (closePromptPending) return
-  if (!window || window.isDestroyed() || !window.webContents || window.webContents.isDestroyed()) {
-    allowMainWindowClose = true
-    if (reason === 'quit') {
-      isQuitting = true
-      app.quit()
-    }
-    return
-  }
-  closePromptPending = true
-  window.webContents.send(CLOSE_REQUESTED_CHANNEL, reason === 'close' ? 'close' : 'quit')
-}
-
-function closeWindowWithoutPrompt(window) {
-  if (!window || window.isDestroyed()) return
-  allowMainWindowClose = true
-  closePromptPending = false
-  window.close()
 }
 
 // exe 를 두 번 실행하면 창을 새로 띄우지 않고 이미 켜진 창을 앞으로 가져온다
@@ -232,25 +265,6 @@ app.on('second-instance', () => {
   if (window.isMinimized()) window.restore()
   window.focus()
 })
-
-let painted = false
-let rendererReady = false
-let revealed = false
-let revealWaiters = []
-let latestSplashProgress = { percent: 0, done: false }
-let fallbackTimer = null
-let fallbackHoldTimer = null
-
-function clearReadyFallback() {
-  if (fallbackTimer) {
-    clearTimeout(fallbackTimer)
-    fallbackTimer = null
-  }
-  if (fallbackHoldTimer) {
-    clearTimeout(fallbackHoldTimer)
-    fallbackHoldTimer = null
-  }
-}
 
 const SPLASH_STATUS_MAX = 80
 const SPLASH_DETAIL_MAX = 120
@@ -284,87 +298,120 @@ function parseSplashProgress(payload) {
 
 function isBootstrapSplashStatus(status) {
   return !status
-    || status === 'INITIALIZING WORKSPACE'
-    || status === 'PREPARING LOGIN SCREEN'
-    || status === 'LOADING PROJECT DATA'
+    || status === 'Initializing workspace'
+    || status === 'Preparing login screen'
+    || status === 'Loading project data'
+}
+
+/**
+ * 스플래시 창 하나와 그 진행률. 앱 시작(로그인)용 하나와 편집기 창마다 하나씩 따로 둬서
+ * 프로젝트를 여러 개 동시에 열어도 진행률·표시·닫기가 서로 섞이지 않는다.
+ */
+function createSplashState() {
+  return { window: null, progress: { percent: 0, done: false } }
+}
+
+/** 앱 시작 때 로그인 창이 뜰 때까지 보여 주는 스플래시 */
+const startupSplash = createSplashState()
+
+function sendProgress(state, payload) {
+  const latest = state.progress
+  if (latest.done || payload.done) {
+    state.progress = {
+      percent: 100,
+      done: true,
+      status: payload.status || latest.status || 'Complete',
+      detail: payload.detail || latest.detail || 'Ready',
+    }
+  } else {
+    state.progress = {
+      percent: Math.max(latest.percent, payload.percent),
+      done: false,
+      status: payload.status || latest.status,
+      detail: payload.detail || latest.detail,
+    }
+  }
+
+  const window = state.window
+  if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) {
+    window.webContents.send(PROGRESS_CHANNEL, state.progress)
+  }
 }
 
 function sendProgressToSplash(payload) {
-  if (latestSplashProgress.done || payload.done) {
-    latestSplashProgress = {
-      percent: 100,
-      done: true,
-      status: payload.status || latestSplashProgress.status || 'COMPLETE',
-      detail: payload.detail || latestSplashProgress.detail || 'READY',
-    }
-  } else {
-    latestSplashProgress = {
-      percent: Math.max(latestSplashProgress.percent, payload.percent),
-      done: false,
-      status: payload.status || latestSplashProgress.status,
-      detail: payload.detail || latestSplashProgress.detail,
-    }
-  }
-
-  if (splash && !splash.isDestroyed() && !splash.webContents.isDestroyed()) {
-    splash.webContents.send(PROGRESS_CHANNEL, latestSplashProgress)
-  }
+  sendProgress(startupSplash, payload)
 }
 
-function scheduleReadyFallback(window) {
-  clearReadyFallback()
-  fallbackTimer = setTimeout(() => {
-    fallbackTimer = null
-    if (revealed || mainWindow !== window) return
+function showSplash(state) {
+  if (state.window && !state.window.isDestroyed()) {
+    sendProgress(state, state.progress)
+    if (!state.window.isVisible()) {
+      state.window.show()
+      state.window.focus()
+    }
+    return state.window
+  }
 
-    // 실패 한도: 진행 바를 100%까지 보여 준 뒤 메인 창으로 넘긴다
-    sendProgressToSplash({ percent: 100, done: true, status: 'COMPLETE', detail: 'SIMULATOR READY' })
-    fallbackHoldTimer = setTimeout(() => {
-      fallbackHoldTimer = null
-      if (mainWindow === window) markRendererReady()
-    }, SPLASH_COMPLETE_TRANSITION_MS + SPLASH_COMPLETE_HOLD_MS)
-  }, MAIN_READY_FALLBACK_MS)
+  state.progress = { percent: 0, done: false }
+  const window = createSplashWindow(loadRenderer, lockNavigation)
+  state.window = window
+  window.webContents.on('did-finish-load', () => {
+    if (state.window === window) sendProgress(state, state.progress)
+  })
+  window.once('closed', () => {
+    if (state.window === window) state.window = null
+  })
+  return window
 }
+
+function closeSplashState(state) {
+  if (state.window && !state.window.isDestroyed()) state.window.close()
+}
+
+function closeSplash() {
+  closeSplashState(startupSplash)
+}
+
+/** IPC 를 보낸 스플래시 창의 상태 (앱 시작용 또는 어느 편집기의 것) */
+function splashStateOf(event) {
+  if (isFromWindow(event, startupSplash.window)) return startupSplash
+  for (const entry of editors.values()) {
+    if (isFromWindow(event, entry.splash.window)) return entry.splash
+  }
+  return null
+}
+
+// ---------------------------------------------------------------------------
+// 프로젝트 매니저·로그인 창의 표시 상태 (편집기 창은 entry 마다 따로 가진다)
+// ---------------------------------------------------------------------------
+
+let painted = false
+let rendererReady = false
+let revealed = false
+let revealWaiters = []
 
 function resetRevealState() {
   painted = false
   rendererReady = false
   revealed = false
   revealWaiters = []
-  latestSplashProgress = { percent: 0, done: false }
-  clearReadyFallback()
+  startupSplash.progress = { percent: 0, done: false }
 }
 
-function showSplash() {
-  if (splash && !splash.isDestroyed()) {
-    sendProgressToSplash(latestSplashProgress)
-    if (!splash.isVisible()) {
-      splash.show()
-      splash.focus()
-    }
-    return splash
-  }
-
-  latestSplashProgress = { percent: 0, done: false }
-  const window = createSplashWindow(loadRenderer, lockNavigation)
-  splash = window
-  window.webContents.on('did-finish-load', () => {
-    if (splash === window) sendProgressToSplash(latestSplashProgress)
-  })
-  window.once('closed', () => {
-    if (splash === window) splash = null
-  })
-  return window
+function flushRevealWaiters() {
+  for (const resolve of revealWaiters) resolve()
+  revealWaiters = []
 }
 
-function closeSplash() {
-  if (splash && !splash.isDestroyed()) splash.close()
-}
+/** 매니저를 보이게 한다. 숨겨져 있으면 보이고, 최소화돼 있으면 복원한다. 없으면 false */
+function focusManager() {
+  if (!managerWindow || managerWindow.isDestroyed()) return false
 
-function hideManager() {
-  if (!managerWindow || managerWindow.isDestroyed()) return
-  managerWindow.setSkipTaskbar(true)
-  managerWindow.hide()
+  managerWindow.setSkipTaskbar(false)
+  if (managerWindow.isMinimized()) managerWindow.restore()
+  if (!managerWindow.isVisible()) managerWindow.show()
+  managerWindow.focus()
+  return true
 }
 
 function closeLoginWindow() {
@@ -373,62 +420,276 @@ function closeLoginWindow() {
   closeWindow(login)
 }
 
-function flushRevealWaiters() {
-  for (const resolve of revealWaiters) resolve()
-  revealWaiters = []
-}
-
 /** 매니저 창이 첫 페인트와 렌더러 준비를 마치면 보여 주고 스플래시·로그인 창을 닫는다 */
 function revealManagerWindow() {
   if (revealed || !painted || !rendererReady || !managerWindow || managerWindow.isDestroyed()) return
 
   revealed = true
   workspaceOpening = false
-  clearReadyFallback()
-  managerWindow.setSkipTaskbar(false)
-  if (managerWindow.isMinimized()) managerWindow.restore()
-  managerWindow.show()
-  managerWindow.focus()
+  focusManager()
 
   closeSplash()
   closeLoginWindow()
   flushRevealWaiters()
-}
-
-/** 편집기 창이 첫 페인트와 렌더러 준비를 마치면 보여 주고 스플래시를 닫고 매니저를 숨긴다 */
-function revealEditorWindow() {
-  if (revealed || !painted || !rendererReady || !mainWindow || mainWindow.isDestroyed()) return
-
-  revealed = true
-  workspaceOpening = false
-  projectOpening = false
-  clearReadyFallback()
-  mainWindow.show()
-  mainWindow.focus()
-
-  // 숨김 상태 로딩용으로 껐던 백그라운드 스로틀링을 원래대로 되돌린다
-  mainWindow.webContents.setBackgroundThrottling(true)
-
-  closeSplash()
-  hideManager()
-  closeLoginWindow()
-  flushRevealWaiters()
-}
-
-function revealCurrentWindow() {
-  if (revealed || !painted || !rendererReady) return
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    revealEditorWindow()
-    return
-  }
-  revealManagerWindow()
 }
 
 function markRendererReady() {
   if (rendererReady) return
 
   rendererReady = true
-  revealCurrentWindow()
+  revealManagerWindow()
+}
+
+// ---------------------------------------------------------------------------
+// 편집기 창 (프로젝트마다 하나)
+// ---------------------------------------------------------------------------
+
+function clearEditorTimers(entry) {
+  if (entry.fallbackTimer) {
+    clearTimeout(entry.fallbackTimer)
+    entry.fallbackTimer = null
+  }
+  if (entry.fallbackHoldTimer) {
+    clearTimeout(entry.fallbackHoldTimer)
+    entry.fallbackHoldTimer = null
+  }
+}
+
+function flushEditorRevealWaiters(entry) {
+  for (const resolve of entry.revealWaiters) resolve()
+  entry.revealWaiters = []
+}
+
+function normalizeProjectPath(projectPath) {
+  return path.resolve(String(projectPath)).toLowerCase()
+}
+
+function findEditorByPath(projectPath) {
+  const target = normalizeProjectPath(projectPath)
+  for (const entry of editors.values()) {
+    if (entry.projectPath === target) return entry
+  }
+  return null
+}
+
+/** 프로젝트 이름으로 창 id 를 만든다. 이미 쓰는 이름이면 번호를 붙인다 */
+function uniqueEditorKey(name) {
+  if (!editors.has(name)) return name
+  let n = 2
+  while (editors.has(`${name} (${n})`)) n += 1
+  return `${name} (${n})`
+}
+
+function isProjectOpenInEditor(projectPath) {
+  return Boolean(findEditorByPath(projectPath))
+}
+
+/** 편집기 창 하나를 앞으로 가져온다. 아직 로딩 중이면 스플래시를 앞으로 가져온다 */
+function focusEditor(entry) {
+  if (showEditorWindow(entry, "focus")) return
+
+  const splashWindow = entry.splash && entry.splash.window
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    if (splashWindow.isMinimized()) splashWindow.restore()
+    splashWindow.show()
+    splashWindow.focus()
+  }
+}
+
+function persistEditorBounds(entry) {
+  saveEditorBounds(app.getPath('userData'), entry.window, entry.key)
+}
+
+/** 이 편집기를 저장 확인 없이 바로 닫는다 (렌더러가 이미 확인했거나 잃을 변경이 없을 때) */
+function closeEditorNow(entry) {
+  entry.allowClose = true
+  entry.closePromptPending = false
+  if (entry.window && !entry.window.isDestroyed()) entry.window.close()
+}
+
+/** 렌더러에 닫기/종료를 물어본다. 저장 확인은 그 창의 렌더러가 한다 */
+function requestEditorClose(entry, reason) {
+  if (entry.closePromptPending) return
+
+  const window = entry.window
+  if (!window || window.isDestroyed()) return
+
+  // 아직 화면에 뜨지 않은(로딩 중) 창은 잃을 변경이 없다. 렌더러가 응답할 준비가 안 됐을 수도 있어 바로 닫는다
+  if (!entry.revealed || !window.webContents || window.webContents.isDestroyed()) {
+    closeEditorNow(entry)
+    return
+  }
+
+  entry.closePromptPending = true
+  window.webContents.send(CLOSE_REQUESTED_CHANNEL, reason === 'close' ? 'close' : 'quit')
+}
+
+/**
+ * 편집기 창을 화면에 띄우는 유일한 함수.
+ * 기본은 워밍업 완료(rendererReady, 스플래시 진행률 100% 이후 준비 신호)일 때만 show 한다.
+ * 예외는 스플래시가 진짜로 실패·닫힌 경우(splashFailed)와 기존 90초 한도(fallback)뿐이다.
+ */
+function showEditorWindow(entry, reason) {
+  const window = entry.window
+  if (!window || window.isDestroyed()) return false
+
+  if (entry.revealed) {
+    if (window.isMinimized()) window.restore()
+    if (!window.isVisible()) {
+      entry.showing = true
+      window.setSkipTaskbar(false)
+      window.show()
+    }
+    window.focus()
+    console.log("[editor-show]", { reason, key: entry.key, already: true })
+    return true
+  }
+
+  const allowed = entry.painted && (entry.rendererReady || entry.splashFailed || reason === "fallback")
+  if (!allowed) {
+    console.log("[editor-show]", {
+      reason,
+      key: entry.key,
+      skipped: true,
+      painted: entry.painted,
+      ready: entry.rendererReady,
+      failed: entry.splashFailed,
+    })
+    return false
+  }
+
+  console.log("[editor-show]", { reason, key: entry.key })
+  entry.revealed = true
+  entry.showing = true
+  clearEditorTimers(entry)
+  window.setSkipTaskbar(false)
+  // 최대화는 show 뒤에 적용한다. maximize() 는 숨긴 창을 바로 보여 주므로 로딩 중에 호출하면 스플래시보다 먼저 편집기가 뜬다
+  window.show()
+  if (entry.pendingMaximize && !window.isDestroyed()) window.maximize()
+  if (!window.isDestroyed()) window.focus()
+
+  if (!window.isDestroyed() && window.webContents && !window.webContents.isDestroyed()) {
+    window.webContents.setBackgroundThrottling(true)
+  }
+
+  closeSplashState(entry.splash)
+  flushEditorRevealWaiters(entry)
+  return true
+}
+
+function revealEditorWindow(entry, reason) {
+  return showEditorWindow(entry, reason || "ready")
+}
+
+function markSplashFailed(entry, reason) {
+  if (entry.revealed || editors.get(entry.key) !== entry) return
+  entry.splashFailed = true
+  showEditorWindow(entry, reason)
+}
+
+/** 스플래시가 실패하거나 사용자에 의해 닫혀도 숨은 편집기가 남지 않게 한다. 취소된 로드(ERR_ABORTED)는 실패로 보지 않는다. */
+function watchSplashSafety(entry) {
+  const splashWindow = entry.splash && entry.splash.window
+  if (!splashWindow || splashWindow.isDestroyed()) {
+    markSplashFailed(entry, "splash-missing")
+    return
+  }
+
+  splashWindow.once("closed", () => {
+    markSplashFailed(entry, "splash-closed")
+  })
+  splashWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    // 하위 리소스 실패나 탐색이 취소된 경우(-3 ERR_ABORTED)는 스플래시가 살아 있을 수 있다. 그때 편집기를 띄우면 안 된다.
+    if (!isMainFrame || errorCode === -3) return
+    console.warn("[editor-show] splash did-fail-load", { errorCode, errorDescription, validatedURL, key: entry.key })
+    markSplashFailed(entry, "splash-fail-load")
+  })
+  splashWindow.webContents.once("render-process-gone", (_event, details) => {
+    console.warn("[editor-show] splash render-process-gone", details, entry.key)
+    markSplashFailed(entry, "splash-render-gone")
+  })
+}
+
+function markEditorReady(entry) {
+  if (entry.rendererReady) return
+
+  entry.rendererReady = true
+  showEditorWindow(entry, "ready")
+}
+
+function scheduleEditorFallback(entry) {
+  clearEditorTimers(entry)
+  entry.fallbackTimer = setTimeout(() => {
+    entry.fallbackTimer = null
+    if (entry.revealed || editors.get(entry.key) !== entry) return
+
+    // 실패 한도: 진행 바를 100%까지 보여 준 뒤 편집기 창으로 넘긴다
+    sendProgress(entry.splash, { percent: 100, done: true, status: 'Complete', detail: 'Simulator ready' })
+    entry.fallbackHoldTimer = setTimeout(() => {
+      entry.fallbackHoldTimer = null
+      if (editors.get(entry.key) === entry) showEditorWindow(entry, "fallback")
+    }, SPLASH_COMPLETE_TRANSITION_MS + SPLASH_COMPLETE_HOLD_MS)
+  }, MAIN_READY_FALLBACK_MS)
+}
+
+/** 편집기가 모두 닫힌 뒤 이어서 해야 할 일(앱 종료 / 로그인 복귀)을 마무리한다 */
+function finishPendingExit() {
+  const exit = pendingExit
+  pendingExit = null
+  if (exit === 'quit') {
+    isQuitting = true
+    app.quit()
+    return
+  }
+  if (exit === 'login') {
+    void returnToLogin().catch((error) => {
+      console.error('Failed to return to the login window:', error)
+    })
+  }
+}
+
+/**
+ * 모든 편집기를 닫고 이어서 앱을 끝내거나(quit) 로그인으로 돌아간다(login).
+ * 저장 안 된 변경은 각 편집기 렌더러가 자기 창에서 확인한다: 열려 있는 편집기마다 닫기를 요청하고 앞으로 가져온다.
+ * source 는 이미 확인을 마친 요청 창(없으면 null). 어느 한 창에서 취소하면 DISMISS 핸들러가 pendingExit 를 비워 전체가 중단된다.
+ */
+function beginExit(kind, source) {
+  pendingExit = kind
+
+  const others = [...editors.values()].filter((entry) => entry !== source)
+  if (source) closeEditorNow(source)
+
+  if (!source && others.length === 0) {
+    finishPendingExit()
+    return
+  }
+
+  for (const entry of others) {
+    focusEditor(entry)
+    requestEditorClose(entry, kind === 'quit' ? 'quit' : 'close')
+  }
+}
+
+function handleEditorClosed(entry) {
+  if (isQuitting) return
+
+  if (pendingExit) {
+    if (editors.size === 0) finishPendingExit()
+    return
+  }
+
+  // 로그인 복귀·회사 전환으로 정리되는 창은 매니저를 다시 띄우지 않는다
+  if (entry.discarded) return
+
+  // 프로젝트를 닫으면 항상 매니저가 보인다. 숨겨져 있으면 보이고, 파괴됐으면 새로 만든다
+  transitioning = true
+  void showOrCreateManager()
+    .catch((error) => {
+      console.error('Failed to return to the project manager:', error)
+    })
+    .finally(() => {
+      transitioning = false
+    })
 }
 
 function devServerUrl() {
@@ -518,8 +779,8 @@ function createLoginWindowAndShow() {
     sendProgressToSplash({
       percent: 0,
       done: false,
-      status: 'PREPARING LOGIN SCREEN',
-      detail: 'LOADING LOGIN WINDOW',
+      status: 'Preparing login screen',
+      detail: 'Loading login window',
     })
 
     loadRenderer(window, { window: 'login' }).catch((error) => {
@@ -528,19 +789,20 @@ function createLoginWindowAndShow() {
   })
 }
 
-function persistEditorBounds(window) {
-  saveEditorBounds(app.getPath('userData'), window)
-}
+/** 같은 프로젝트를 이어서 열 때 창이 겹치지 않게 어긋나게 배치하는 간격 (px) */
+const EDITOR_CASCADE_STEP = 32
 
-async function createEditorWindow(projectPath) {
+async function createEditorWindow(entry) {
   if (!isCompanyId(activeCompanyId)) {
     throw new Error('Cannot open the simulator window without a company id')
   }
-  allowMainWindowClose = false
-  closePromptPending = false
 
   const isMac = process.platform === 'darwin'
-  const bounds = readEditorBounds(app.getPath('userData'))
+  const saved = readEditorBounds(app.getPath('userData'), entry.key)
+  const hasPosition = Number.isFinite(saved.x) && Number.isFinite(saved.y)
+  // 이미 열린 편집기가 있으면 같은 자리에 겹치지 않게 조금씩 어긋나게 연다 (최대화로 열리는 창은 제외)
+  const cascade = hasPosition && !saved.isMaximized ? (editors.size - 1) * EDITOR_CASCADE_STEP : 0
+  const bounds = cascade > 0 ? cascadeEditorBounds(saved, cascade) : saved
   const window = new BrowserWindow({
     width: bounds.width,
     height: bounds.height,
@@ -548,19 +810,15 @@ async function createEditorWindow(projectPath) {
     minWidth: EDITOR_MIN_WIDTH,
     minHeight: EDITOR_MIN_HEIGHT,
     show: false,
-    title: 'Factory Simulator',
+    skipTaskbar: true,
+    title: `${entry.name} - Factory Simulator`,
     icon: path.join(__dirname, 'icon.ico'),
     autoHideMenuBar: true,
     backgroundColor: '#0a0b0d',
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
-    ...(isMac ? { trafficLightPosition: { x: TRAFFIC_LIGHT_X, y: TRAFFIC_LIGHT_Y } } : {}),
-    titleBarOverlay: isMac
-      ? { height: TITLE_BAR_OVERLAY_HEIGHT }
-      : {
-          color: TITLE_BAR_COLOR,
-          symbolColor: TITLE_BAR_SYMBOL_COLOR,
-          height: TITLE_BAR_OVERLAY_HEIGHT,
-        },
+    ...(isMac ? { trafficLightPosition: { x: TRAFFIC_LIGHT_X, y: EDITOR_TRAFFIC_LIGHT_Y } } : {}),
+    // 편집기는 헤더에 창 버튼을 두므로 Windows 네이티브 캡션 오버레이는 쓰지 않는다. 맥은 왼쪽 신호등만 유지한다.
+    ...(isMac ? { titleBarOverlay: { height: EDITOR_CHROME_HEIGHT } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -568,48 +826,54 @@ async function createEditorWindow(projectPath) {
       sandbox: true,
       additionalArguments: [
         `${COMPANY_ID_ARG_PREFIX}${activeCompanyId}`,
-        `${PROJECT_PATH_ARG_PREFIX}${encodeURIComponent(projectPath)}`,
+        `${PROJECT_PATH_ARG_PREFIX}${encodeURIComponent(entry.rawProjectPath)}`,
       ],
       // 포커스가 없거나 가려지거나, 스플래시 동안 숨겨져 있어도 프레임·타이머가 줄어들지 않게 한다
       backgroundThrottling: false,
     },
   })
-  mainWindow = window
+  entry.window = window
 
   lockNavigation(window)
 
-  if (bounds.isMaximized) {
-    window.once('ready-to-show', () => {
-      if (!window.isDestroyed()) window.maximize()
-    })
-  }
+  entry.pendingMaximize = Boolean(bounds.isMaximized)
+
+  // 공식 showEditorWindow 외의 경로(maximize, 메뉴, OS 작업 표시줄 등)로 창이 보이면 다시 숨긴다
+  window.on("show", () => {
+    if (entry.showing || entry.revealed) return
+    console.warn("[editor-show]", { reason: "blocked-unexpected", key: entry.key })
+    if (!window.isDestroyed()) {
+      window.hide()
+      window.setSkipTaskbar(true)
+    }
+  })
 
   window.webContents.on('did-start-loading', () => {
-    if (mainWindow !== window || revealed || latestSplashProgress.done) return
-    if (!isBootstrapSplashStatus(latestSplashProgress.status)) return
-    sendProgressToSplash({
+    if (entry.revealed || entry.splash.progress.done) return
+    if (!isBootstrapSplashStatus(entry.splash.progress.status)) return
+    sendProgress(entry.splash, {
       percent: 0,
       done: false,
-      status: 'LOADING PROJECT DATA',
-      detail: 'LOADING SIMULATOR',
+      status: 'Loading project data',
+      detail: 'Loading simulator',
     })
   })
 
   window.webContents.on('did-finish-load', () => {
-    if (mainWindow !== window || revealed || latestSplashProgress.done) return
-    if (!isBootstrapSplashStatus(latestSplashProgress.status)) return
-    sendProgressToSplash({
+    if (entry.revealed || entry.splash.progress.done) return
+    if (!isBootstrapSplashStatus(entry.splash.progress.status)) return
+    sendProgress(entry.splash, {
       percent: 0,
       done: false,
-      status: 'LOADING PROJECT DATA',
-      detail: 'READING PROJECT SETTINGS',
+      status: 'Loading project data',
+      detail: 'Reading project settings',
     })
   })
 
   window.once('ready-to-show', () => {
-    painted = true
-    revealCurrentWindow()
-    scheduleReadyFallback(window)
+    entry.painted = true
+    showEditorWindow(entry, "ready-to-show")
+    scheduleEditorFallback(entry)
   })
 
   let boundsTimer = null
@@ -618,7 +882,7 @@ async function createEditorWindow(projectPath) {
     if (boundsTimer) clearTimeout(boundsTimer)
     boundsTimer = setTimeout(() => {
       boundsTimer = null
-      persistEditorBounds(window)
+      if (!window.isDestroyed()) persistEditorBounds(entry)
     }, 250)
   }
   window.on('move', scheduleBoundsSave)
@@ -626,29 +890,32 @@ async function createEditorWindow(projectPath) {
   window.on('maximize', scheduleBoundsSave)
   window.on('unmaximize', scheduleBoundsSave)
 
+  const sendMaximized = () => {
+    if (window.isDestroyed() || !window.webContents || window.webContents.isDestroyed()) return
+    window.webContents.send(WINDOW_MAXIMIZE_CHANGED_CHANNEL, window.isMaximized())
+  }
+  window.on('maximize', sendMaximized)
+  window.on('unmaximize', sendMaximized)
+
   window.on('close', (event) => {
-    persistEditorBounds(window)
-    if (allowMainWindowClose || isQuitting) {
-      allowMainWindowClose = false
-      return
+    persistEditorBounds(entry)
+    if (boundsTimer) {
+      clearTimeout(boundsTimer)
+      boundsTimer = null
     }
+    if (entry.allowClose || isQuitting) return
     if (!window.webContents || window.webContents.isDestroyed()) return
     event.preventDefault()
-    requestRendererClose(window, 'close')
+    requestEditorClose(entry, 'close')
   })
 
   window.on('closed', () => {
-    if (mainWindow === window) mainWindow = null
-    setSimulationPowerSave(false)
-    if (isQuitting || transitioning || workspaceOpening || projectOpening) return
-    transitioning = true
-    void showOrCreateManager()
-      .catch((error) => {
-        console.error('Failed to return to the project manager:', error)
-      })
-      .finally(() => {
-        transitioning = false
-      })
+    clearEditorTimers(entry)
+    flushEditorRevealWaiters(entry)
+    closeSplashState(entry.splash)
+    setEditorPowerSave(entry, false)
+    if (editors.get(entry.key) === entry) editors.delete(entry.key)
+    handleEditorClosed(entry)
   })
 
   await loadRenderer(window, { window: 'editor', companyId: activeCompanyId })
@@ -670,7 +937,7 @@ async function createManagerWindowAndLoad() {
   window.once('ready-to-show', () => {
     if (managerWindow !== window) return
     painted = true
-    revealCurrentWindow()
+    revealManagerWindow()
   })
 
   window.on('closed', () => {
@@ -686,11 +953,7 @@ async function showOrCreateManager() {
     return
   }
 
-  if (managerWindow && !managerWindow.isDestroyed()) {
-    managerWindow.setSkipTaskbar(false)
-    if (managerWindow.isMinimized()) managerWindow.restore()
-    managerWindow.show()
-    managerWindow.focus()
+  if (focusManager()) {
     closeSplash()
     return
   }
@@ -701,16 +964,8 @@ async function showOrCreateManager() {
 
 async function startWorkspace(companyId) {
   if (workspaceOpening && activeCompanyId === companyId) return
-  if (
-    managerWindow
-    && !managerWindow.isDestroyed()
-    && activeCompanyId === companyId
-    && (!mainWindow || mainWindow.isDestroyed())
-  ) {
-    managerWindow.setSkipTaskbar(false)
-    if (managerWindow.isMinimized()) managerWindow.restore()
-    managerWindow.show()
-    managerWindow.focus()
+  if (managerWindow && !managerWindow.isDestroyed() && activeCompanyId === companyId) {
+    focusManager()
     closeSplash()
     closeLoginWindow()
     return
@@ -724,10 +979,9 @@ async function startWorkspace(companyId) {
   // 프로젝트 매니저는 3D 워밍업 전에 띄우므로 두 번째 스플래시는 쓰지 않는다.
 
   try {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      const previous = mainWindow
-      mainWindow = null
-      closeWindowWithoutPrompt(previous)
+    for (const entry of [...editors.values()]) {
+      entry.discarded = true
+      closeEditorNow(entry)
     }
     if (managerWindow && !managerWindow.isDestroyed()) {
       const previous = managerWindow
@@ -751,6 +1005,10 @@ async function startWorkspace(companyId) {
   }
 }
 
+/**
+ * 프로젝트마다 편집기 창을 따로 연다. 이미 열려 있으면 그 창으로 포커스한다.
+ * 매니저는 숨기지 않는다: 열린 편집기가 있어도 계속 쓸 수 있고, 편집기를 닫으면 항상 매니저가 앞으로 온다.
+ */
 async function openProjectEditor(projectPath) {
   if (typeof projectPath !== 'string' || !projectPath.trim()) {
     throw new Error('Invalid project path')
@@ -758,34 +1016,65 @@ async function openProjectEditor(projectPath) {
   if (!isCompanyId(activeCompanyId)) {
     throw new Error('Cannot open the editor window without a company id')
   }
-  if (projectOpening) return
 
-  projectOpening = true
-  transitioning = true
-  resetRevealState()
-  showSplash()
-  sendProgressToSplash({
+  const rawProjectPath = path.resolve(projectPath.trim())
+  const existing = findEditorByPath(rawProjectPath)
+  if (existing) {
+    focusEditor(existing)
+    return
+  }
+
+  const name = projectNameOf(rawProjectPath) || path.basename(rawProjectPath) || 'Project'
+  const entry = {
+    key: uniqueEditorKey(name),
+    name,
+    projectPath: normalizeProjectPath(rawProjectPath),
+    rawProjectPath,
+    window: null,
+    splash: createSplashState(),
+    painted: false,
+    rendererReady: false,
+    revealed: false,
+    revealWaiters: [],
+    allowClose: false,
+    closePromptPending: false,
+    discarded: false,
+    splashFailed: false,
+    showing: false,
+    pendingMaximize: false,
+    fallbackTimer: null,
+    fallbackHoldTimer: null,
+  }
+  // 같은 프로젝트를 연달아 눌러도 창이 두 개 생기지 않게 로딩 시작 전에 먼저 등록한다
+  editors.set(entry.key, entry)
+
+  const splashWindow = showSplash(entry.splash)
+  // 스플래시가 여러 개 동시에 떠도 겹치지 않게 조금씩 어긋나게 둔다
+  const step = editors.size - 1
+  if (step > 0 && splashWindow && !splashWindow.isDestroyed()) {
+    const [x, y] = splashWindow.getPosition()
+    splashWindow.setPosition(x + step * EDITOR_CASCADE_STEP, y + step * EDITOR_CASCADE_STEP)
+  }
+  sendProgress(entry.splash, {
     percent: 0,
     done: false,
-    status: 'LOADING PROJECT DATA',
-    detail: 'OPENING PROJECT',
+    status: 'Loading project data',
+    detail: 'Opening project',
   })
-  hideManager()
+  watchSplashSafety(entry)
 
   try {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      const previous = mainWindow
-      mainWindow = null
-      closeWindowWithoutPrompt(previous)
-    }
-    await createEditorWindow(projectPath.trim())
+    await createEditorWindow(entry)
   } catch (error) {
-    closeSplash()
-    await showOrCreateManager()
+    entry.discarded = true
+    closeSplashState(entry.splash)
+    if (editors.get(entry.key) === entry) editors.delete(entry.key)
+    if (entry.window && !entry.window.isDestroyed()) {
+      entry.allowClose = true
+      entry.window.destroy()
+    }
+    focusManager()
     throw error
-  } finally {
-    projectOpening = false
-    transitioning = false
   }
 }
 
@@ -795,7 +1084,7 @@ async function returnToLogin() {
     loginWindow
     && !loginWindow.isDestroyed()
     && loginWindow.isVisible()
-    && (!mainWindow || mainWindow.isDestroyed())
+    && editors.size === 0
     && (!managerWindow || managerWindow.isDestroyed())
   ) {
     loginWindow.focus()
@@ -804,18 +1093,17 @@ async function returnToLogin() {
 
   transitioning = true
   workspaceOpening = false
-  projectOpening = false
+  pendingExit = null
   activeCompanyId = null
-  setSimulationPowerSave(false)
-  clearReadyFallback()
+  powerSaveRequesters.clear()
+  refreshPowerSave()
 
   try {
     await createLoginWindowAndShow()
 
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      const previous = mainWindow
-      mainWindow = null
-      closeWindowWithoutPrompt(previous)
+    for (const entry of [...editors.values()]) {
+      entry.discarded = true
+      closeEditorNow(entry)
     }
 
     if (managerWindow && !managerWindow.isDestroyed()) {
@@ -835,15 +1123,14 @@ function start() {
   resetRevealState()
   activeCompanyId = null
   workspaceOpening = false
-  projectOpening = false
   transitioning = false
 
-  showSplash()
+  showSplash(startupSplash)
   sendProgressToSplash({
     percent: 0,
     done: false,
-    status: 'INITIALIZING WORKSPACE',
-    detail: 'STARTING APPLICATION',
+    status: 'Initializing workspace',
+    detail: 'Starting application',
   })
   createLoginWindowAndShow().catch((error) => {
     console.error('Failed to open the login window:', error)
@@ -852,16 +1139,25 @@ function start() {
 }
 
 ipcMain.handle(READY_CHANNEL, (event) => {
-  if (!isFromWindow(event, mainWindow) && !isFromWindow(event, managerWindow)) {
+  const entry = editorOf(event)
+  if (entry) {
+    markEditorReady(entry)
+    if (entry.revealed) return
+
+    // 창이 실제로 보일 때 응답해서, 렌더러가 인트로를 숨은 창에서 시작하지 않게 한다
+    return new Promise((resolve) => entry.revealWaiters.push(resolve))
+  }
+
+  if (!isFromWindow(event, managerWindow)) {
     throw new Error('Unauthorized renderer-ready request')
   }
 
   markRendererReady()
   if (revealed) return
 
-  // 창이 실제로 보일 때 응답해서, 렌더러가 인트로를 숨은 창에서 시작하지 않게 한다
   return new Promise((resolve) => revealWaiters.push(resolve))
 })
+
 
 function parseOverlayHex(value) {
   if (typeof value !== 'string') return null
@@ -877,35 +1173,85 @@ ipcMain.on(GET_VERSION_CHANNEL, (event) => {
 })
 
 ipcMain.handle(QUIT_CHANNEL, (event) => {
-  const window = senderWindow(event)
-  if (!window) {
+  const entry = editorOf(event)
+  if (!entry && !senderWindow(event)) {
     throw new Error('Unauthorized quit request')
   }
-  isQuitting = true
-  allowMainWindowClose = true
-  closePromptPending = false
-  app.quit()
+  // 열린 편집기마다 저장 확인을 거친 뒤 종료한다
+  beginExit('quit', entry)
 })
 
 ipcMain.handle(ALLOW_CLOSE_CHANNEL, (event, reason) => {
-  if (!isFromWindow(event, mainWindow)) {
-    throw new Error('Unauthorized allow-close request')
-  }
-  closePromptPending = false
-  allowMainWindowClose = true
-  if (reason === 'close') {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
+  const entry = editorOf(event)
+  if (entry) {
+    entry.closePromptPending = false
+    // 닫기: 이 편집기만 닫는다. 닫히면 매니저가 다시 보인다
+    if (reason === 'close') {
+      closeEditorNow(entry)
+      return
+    }
+    // 종료: 이미 종료 절차 중이면 이 창만 닫고, 아니면 이 창이 시작점이 되어 나머지 편집기에도 확인을 요청한다
+    if (pendingExit === 'quit') {
+      closeEditorNow(entry)
+      return
+    }
+    beginExit('quit', entry)
     return
   }
-  isQuitting = true
-  app.quit()
+
+  // 매니저·로그인 창에는 저장할 프로젝트가 없다. 종료는 열린 편집기의 저장 확인을 거친다
+  if (isFromWindow(event, managerWindow) || isFromWindow(event, loginWindow)) {
+    if (reason === 'quit') beginExit('quit', null)
+    return
+  }
+
+  throw new Error('Unauthorized allow-close request')
 })
 
 ipcMain.handle(DISMISS_CLOSE_CHANNEL, (event) => {
-  if (!isFromWindow(event, mainWindow)) {
+  const entry = editorOf(event)
+  if (!entry) {
     throw new Error('Unauthorized dismiss-close request')
   }
-  closePromptPending = false
+  entry.closePromptPending = false
+  // 어느 창에서든 취소하면 종료·로그인 복귀 전체를 멈춘다
+  pendingExit = null
+})
+
+ipcMain.handle(WINDOW_MINIMIZE_CHANNEL, (event) => {
+  const window = senderWindow(event)
+  if (!window) {
+    throw new Error('Unauthorized window minimize request')
+  }
+  if (window.isDestroyed()) return
+  window.minimize()
+})
+
+ipcMain.handle(WINDOW_TOGGLE_MAXIMIZE_CHANNEL, (event) => {
+  const window = senderWindow(event)
+  if (!window) {
+    throw new Error('Unauthorized window maximize request')
+  }
+  if (window.isDestroyed()) return false
+  if (window.isMaximized()) window.unmaximize()
+  else window.maximize()
+  return window.isMaximized()
+})
+
+ipcMain.handle(WINDOW_CLOSE_CHANNEL, (event) => {
+  const window = senderWindow(event)
+  if (!window) {
+    throw new Error('Unauthorized window close request')
+  }
+  if (window.isDestroyed()) return
+  // 네이티브 창 X와 같이 close 이벤트를 타서 저장 확인이 뜬다
+  window.close()
+})
+
+ipcMain.handle(WINDOW_IS_MAXIMIZED_CHANNEL, (event) => {
+  const window = senderWindow(event)
+  if (!window || window.isDestroyed()) return false
+  return window.isMaximized()
 })
 
 ipcMain.handle(SET_TITLE_CHANNEL, (event, title) => {
@@ -943,27 +1289,26 @@ ipcMain.handle(RELOAD_CHANNEL, (event) => {
 })
 
 ipcMain.on(PROGRESS_CHANNEL, (event, payload) => {
-  if (!isFromWindow(event, mainWindow)) return
+  // 진행률은 편집기 창이 보낸다. 그 편집기의 스플래시에만 전달한다
+  const entry = editorOf(event)
+  if (!entry) return
 
   const parsed = parseSplashProgress(payload)
   if (!parsed) return
 
-  sendProgressToSplash(parsed)
+  sendProgress(entry.splash, parsed)
 })
 
 ipcMain.on(GET_PROGRESS_CHANNEL, (event) => {
-  if (!isFromWindow(event, splash)) {
-    event.returnValue = null
-    return
-  }
-
-  event.returnValue = latestSplashProgress
+  const state = splashStateOf(event)
+  event.returnValue = state ? state.progress : null
 })
 
 ipcMain.on(POWER_SAVE_CHANNEL, (event, enabled) => {
-  if (!isFromWindow(event, mainWindow)) return
+  const entry = editorOf(event)
+  if (!entry) return
 
-  setSimulationPowerSave(Boolean(enabled))
+  setEditorPowerSave(entry, Boolean(enabled))
 })
 
 ipcMain.handle(OPEN_WORKSPACE_CHANNEL, async (event, companyId) => {
@@ -978,7 +1323,8 @@ ipcMain.handle(OPEN_WORKSPACE_CHANNEL, async (event, companyId) => {
 })
 
 ipcMain.handle(OPEN_PROJECT_WINDOW_CHANNEL, async (event, projectPath) => {
-  if (!isFromWindow(event, managerWindow)) {
+  // 매니저는 물론 편집기에서도 다른 프로젝트를 새 창으로 열 수 있다
+  if (!isFromWindow(event, managerWindow) && !editorOf(event)) {
     throw new Error('Unauthorized open-project-window request')
   }
 
@@ -986,19 +1332,22 @@ ipcMain.handle(OPEN_PROJECT_WINDOW_CHANNEL, async (event, projectPath) => {
 })
 
 ipcMain.handle(SWITCH_COMPANY_CHANNEL, async (event) => {
-  if (!isFromWindow(event, mainWindow) && !isFromWindow(event, managerWindow)) {
+  const entry = editorOf(event)
+  if (!entry && !isFromWindow(event, managerWindow)) {
     throw new Error('Unauthorized switch-company request')
+  }
+
+  // 열린 편집기가 있으면 저장 확인을 거친 뒤 모두 닫고 로그인으로 돌아간다
+  if (editors.size > 0) {
+    beginExit('login', entry)
+    return
   }
 
   await returnToLogin()
 })
 
 ipcMain.on(GET_COMPANY_ID_CHANNEL, (event) => {
-  if (
-    !isFromWindow(event, mainWindow)
-    && !isFromWindow(event, managerWindow)
-    && !isFromWindow(event, loginWindow)
-  ) {
+  if (!senderWindow(event)) {
     event.returnValue = null
     return
   }
@@ -1009,8 +1358,12 @@ ipcMain.on(GET_COMPANY_ID_CHANNEL, (event) => {
 registerProjectIpc({
   ipcMain,
   isFromWindow,
-  getMainWindow: () => mainWindow,
-  getWorkspaceWindows: () => [mainWindow, managerWindow],
+  getMainWindow: () => {
+    const entry = focusedEditor()
+    return entry ? entry.window : null
+  },
+  getWorkspaceWindows: () => [...editorWindows(), managerWindow],
+  isProjectOpen: isProjectOpenInEditor,
 })
 
 function installAppMenu() {
@@ -1023,7 +1376,7 @@ function installAppMenu() {
     {
       label: 'File',
       submenu: [
-        { label: 'Save', accelerator: 'CmdOrCtrl+S', registerAccelerator: false, click: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('simulator:menu-save') } },
+        { label: 'Save', accelerator: 'CmdOrCtrl+S', registerAccelerator: false, click: () => { const entry = focusedEditor(); if (entry && !entry.window.isDestroyed()) entry.window.webContents.send('simulator:menu-save') } },
         { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit' },
       ],
@@ -1074,19 +1427,19 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', (event) => {
-  if (isQuitting || allowMainWindowClose) {
-    isQuitting = true
-    return
-  }
-  if (mainWindow && !mainWindow.isDestroyed()) {
+  if (isQuitting) return
+
+  // 열린 편집기가 있으면 곧바로 끝내지 않고 각 창에서 저장 확인을 거친다
+  if (editors.size > 0) {
     event.preventDefault()
-    requestRendererClose(mainWindow, 'quit')
+    beginExit('quit', null)
     return
   }
+
   isQuitting = true
 })
 
 app.on('window-all-closed', () => {
-  if (transitioning || workspaceOpening || projectOpening) return
+  if (transitioning || workspaceOpening || editors.size > 0) return
   if (process.platform !== 'darwin') app.quit()
 })

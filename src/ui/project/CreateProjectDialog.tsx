@@ -14,6 +14,11 @@ type CreateProjectDialogProps = {
   templates: SceneTemplate[];
   defaultLocation: string;
   busy?: boolean;
+  /** 이미 쓰이는 프로젝트 이름(소문자·trim). */
+  takenNames: ReadonlySet<string>;
+  /** 생성 요청이 실패했을 때 스토어의 오류 문구. */
+  error?: string | null;
+  onClearError: () => void;
   onClose: () => void;
   onBrowse: () => Promise<string | null>;
   onCreate: (name: string, template: SceneTemplate | null, directory: string) => Promise<boolean>;
@@ -25,6 +30,9 @@ export default function CreateProjectDialog({
   templates,
   defaultLocation,
   busy,
+  takenNames,
+  error,
+  onClearError,
   onClose,
   onBrowse,
   onCreate,
@@ -46,7 +54,8 @@ export default function CreateProjectDialog({
   const selected = options.find((template) => template.id === templateId) ?? options[0];
   const trimmed = name.trim();
   const locked = !!busy || browsing;
-  const canCreate = !!trimmed && !!location && !locked && trimmed.length <= NAME_MAX;
+  const duplicate = takenNames.has(trimmed.toLowerCase());
+  const canCreate = !!trimmed && !!location && !locked && trimmed.length <= NAME_MAX && !duplicate;
 
   const handleBrowse = () => {
     setBrowsing(true);
@@ -76,7 +85,7 @@ export default function CreateProjectDialog({
         <Dialog.Content
           aria-describedby={undefined}
           data-keeps-shortcuts=""
-          className="fixed top-1/2 left-1/2 z-[530] grid max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 gap-0 overflow-auto rounded-md border border-white/10 bg-linear-to-br from-bg-primary to-[var(--titlebar-bg)] p-0 text-text-primary shadow-lg outline-none"
+          className="fixed top-1/2 left-1/2 z-[530] grid max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl min-w-0 -translate-x-1/2 -translate-y-1/2 gap-0 overflow-x-hidden overflow-y-auto rounded-md border border-white/10 bg-linear-to-br from-bg-primary to-[var(--titlebar-bg)] p-0 text-text-primary shadow-lg outline-none"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             input.current?.focus();
@@ -102,8 +111,8 @@ export default function CreateProjectDialog({
             />
           </div>
 
-          <form onSubmit={handleSubmit}>
-            <div className="grid gap-8 p-6 sm:grid-cols-[280px_minmax(0,1fr)] sm:p-8">
+          <form className="min-w-0" onSubmit={handleSubmit}>
+            <div className="grid min-w-0 gap-8 p-6 sm:grid-cols-[280px_minmax(0,1fr)] sm:p-8">
               <CreateProjectPreview name={name} />
 
               <div className="min-w-0 space-y-4">
@@ -115,30 +124,43 @@ export default function CreateProjectDialog({
                     className="bridge-field h-11 bg-[#0a0b0d]"
                     placeholder="New Project"
                     value={name}
-                    onChange={(event) => setName(event.target.value)}
+                    onChange={(event) => {
+                      setName(event.target.value);
+                      if (error) onClearError();
+                    }}
+                    aria-invalid={duplicate}
+                    aria-describedby={duplicate || error ? "new-project-error" : undefined}
                     maxLength={NAME_MAX}
                     disabled={locked}
                     required
                     autoComplete="off"
                   />
+                  {(duplicate || error) && (
+                    <span id="new-project-error" role="alert" className="text-xs text-fault">
+                      {duplicate ? "같은 이름의 프로젝트가 이미 있습니다." : error}
+                    </span>
+                  )}
                 </label>
 
-                <label className="bridge-label" htmlFor="new-project-template">
+                <label className="bridge-label min-w-0" htmlFor="new-project-template">
                   <span>Template</span>
-                  <select
-                    id="new-project-template"
-                    className="bridge-field h-11 bg-[#0a0b0d]"
-                    value={selected?.id ?? BLANK_TEMPLATE_ID}
-                    onChange={(event) => setTemplateId(event.target.value)}
-                    disabled={locked}
-                    aria-label="템플릿"
-                  >
-                    {options.map((template) => (
-                      <option key={template.id} value={template.id}>
-                        {template.name}
-                      </option>
-                    ))}
-                  </select>
+                  <span className="relative block min-w-0">
+                    <select
+                      id="new-project-template"
+                      className="bridge-field h-11 min-w-0 max-w-full appearance-none bg-[#0a0b0d] pr-9!"
+                      value={selected?.id ?? BLANK_TEMPLATE_ID}
+                      onChange={(event) => setTemplateId(event.target.value)}
+                      disabled={locked}
+                      aria-label="템플릿"
+                    >
+                      {options.map((template) => (
+                        <option key={template.id} value={template.id}>
+                          {template.name}
+                        </option>
+                      ))}
+                    </select>
+                    <Icon icon="ChevronDown" className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-text-secondary" />
+                  </span>
                 </label>
 
                 <label className="bridge-label" htmlFor="new-project-location">

@@ -165,16 +165,45 @@ function samePath(a, b) {
   return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
 }
 
-function readThumbnail(dir) {
-  const file = path.join(dir, "thumbnail.png")
+const THUMBNAIL_MAX_BYTES = 512 * 1024
+const THUMBNAIL_WEBP = "thumbnail.webp"
+const THUMBNAIL_PNG = "thumbnail.png"
+
+const isPng = (buf) => buf.length >= 8 && buf.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+const isWebp = (buf) => buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP"
+
+function readThumbnailFile(file, mime, valid) {
   try {
     const stat = fs.statSync(file)
-    if (!stat.isFile() || stat.size < 8 || stat.size > 512 * 1024) return undefined
+    if (!stat.isFile() || stat.size < 8 || stat.size > THUMBNAIL_MAX_BYTES) return undefined
     const buf = fs.readFileSync(file)
-    if (buf.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") return undefined
-    return "data:image/png;base64," + buf.toString("base64")
+    if (!valid(buf)) return undefined
+    return `data:${mime};base64,` + buf.toString("base64")
   } catch {
     return undefined
+  }
+}
+
+/** 저장할 때 만든 thumbnail.webp 를 우선하고, 이전 방식의 thumbnail.png 도 계속 읽는다. */
+function readThumbnail(dir) {
+  return (
+    readThumbnailFile(path.join(dir, THUMBNAIL_WEBP), "image/webp", isWebp) ??
+    readThumbnailFile(path.join(dir, THUMBNAIL_PNG), "image/png", isPng)
+  )
+}
+
+/** 렌더러가 만든 WebP 썸네일을 프로젝트 폴더 안 고정 파일명으로 쓴다. 잘못된 데이터는 무시하고, 실패해도 저장은 막지 않는다. */
+function writeThumbnail(projectDir, data) {
+  if (!data) return
+  try {
+    const buf = Buffer.from(data)
+    if (buf.length > THUMBNAIL_MAX_BYTES || !isWebp(buf)) return
+    const file = path.join(projectDir, THUMBNAIL_WEBP)
+    const temp = file + ".tmp"
+    fs.writeFileSync(temp, buf)
+    fs.renameSync(temp, file)
+  } catch (error) {
+    console.warn("Failed to write project thumbnail:", error)
   }
 }
 
@@ -258,11 +287,23 @@ function resolveCreateParent(directory) {
   return parent
 }
 
+const DUPLICATE_NAME_MESSAGE = "같은 이름의 프로젝트가 이미 있습니다."
+
+/** 표시 이름이 이미 쓰이는지. 대소문자와 앞뒤 공백은 무시하고, exceptPath 의 프로젝트(자기 자신)는 제외한다. */
+function projectNameTaken(displayName, exceptPath) {
+  const key = displayName.trim().toLowerCase()
+  const except = exceptPath ? path.resolve(exceptPath).toLowerCase() : null
+  return listKnownProjects().some(
+    (entry) => entry.name.trim().toLowerCase() === key && path.resolve(entry.path).toLowerCase() !== except,
+  )
+}
+
 function createProject({ name, companyId, template, recordRecent = true, directory } = {}) {
   const parent = resolveCreateParent(directory)
   ensureDir(parent)
   const displayName = String(name ?? "").trim()
   if (!displayName) throw new Error("프로젝트 이름을 입력해 주세요.")
+  if (projectNameTaken(displayName)) throw new Error(DUPLICATE_NAME_MESSAGE)
   const folder = uniqueDir(parent, sanitizeFolderName(displayName))
   const dir = path.join(parent, folder)
   const now = new Date().toISOString()
@@ -294,7 +335,7 @@ function openProject(projectPath) {
   return { ...summarize(project), scene, manifest: project.manifest }
 }
 
-function saveProject(projectPath, scene) {
+function saveProject(projectPath, scene, thumbnail) {
   const project = readProject(path.resolve(String(projectPath)))
   if (!project) throw new Error("프로젝트 파일을 찾을 수 없습니다.")
   if (!scene || typeof scene !== "object" || !Array.isArray(scene.equipment)) {
@@ -303,6 +344,7 @@ function saveProject(projectPath, scene) {
   const manifest = { ...project.manifest, updatedAt: new Date().toISOString() }
   writeJson(path.join(project.path, "project.json"), manifest)
   writeJson(sceneFileOf({ ...project, manifest }), scene)
+  writeThumbnail(project.path, thumbnail)
   touchRecent(project.path)
   return summarize({ path: project.path, manifest })
 }
@@ -344,6 +386,7 @@ function renameProject(projectPath, name) {
   if (!displayName) throw new Error("프로젝트 이름을 입력해 주세요.")
   const project = readProject(path.resolve(String(projectPath)))
   if (!project) throw new Error("프로젝트 파일을 찾을 수 없습니다.")
+  if (projectNameTaken(displayName, project.path)) throw new Error(DUPLICATE_NAME_MESSAGE)
   const manifest = { ...project.manifest, name: displayName, updatedAt: new Date().toISOString() }
   writeJson(path.join(project.path, "project.json"), manifest)
   const parent = path.dirname(project.path)
@@ -406,7 +449,20 @@ function wrap(fn) {
   }
 }
 
-function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow, getWorkspaceWindows }) {
+/** 프로젝트 폴더의 매니페스트에서 표시 이름을 읽는다. 읽을 수 없으면 null */
+function projectNameOf(projectPath) {
+  try {
+    const project = readProject(path.resolve(String(projectPath)))
+    return project ? project.manifest.name : null
+  } catch {
+    return null
+  }
+}
+
+const OPEN_PROJECT_MESSAGE = "편집기에서 열려 있는 프로젝트입니다. 편집기 창을 먼저 닫아 주세요."
+
+function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow, getWorkspaceWindows, isProjectOpen }) {
+  const openInEditor = (projectPath) => typeof isProjectOpen === "function" && isProjectOpen(projectPath)
   const workspaceWindows = () => {
     if (typeof getWorkspaceWindows === "function") {
       return getWorkspaceWindows().filter((window) => window && !window.isDestroyed())
@@ -431,10 +487,16 @@ function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow, getWorkspace
   ipcMain.handle("simulator:projects-list", guard(wrap(() => ({ projects: listKnownProjects(), recents: listRecents(), root: simulatorRoot(), projectsDir: projectsRoot() }))))
   ipcMain.handle("simulator:projects-create", guard(wrap((payload) => createProject(payload ?? {}))))
   ipcMain.handle("simulator:projects-open", guard(wrap((projectPath) => openProject(projectPath))))
-  ipcMain.handle("simulator:projects-save", guard(wrap(({ path: projectPath, scene }) => saveProject(projectPath, scene))))
+  ipcMain.handle("simulator:projects-save", guard(wrap(({ path: projectPath, scene, thumbnail }) => saveProject(projectPath, scene, thumbnail))))
   ipcMain.handle("simulator:projects-reveal", guard(wrap((projectPath) => revealProject(projectPath))))
-  ipcMain.handle("simulator:projects-delete", guard(wrap((projectPath) => deleteProject(projectPath))))
-  ipcMain.handle("simulator:projects-rename", guard(wrap(({ path: projectPath, name }) => renameProject(projectPath, name))))
+  ipcMain.handle("simulator:projects-delete", guard(wrap((projectPath) => {
+    if (openInEditor(projectPath)) throw new Error(OPEN_PROJECT_MESSAGE)
+    return deleteProject(projectPath)
+  })))
+  ipcMain.handle("simulator:projects-rename", guard(wrap(({ path: projectPath, name }) => {
+    if (openInEditor(projectPath)) throw new Error(OPEN_PROJECT_MESSAGE)
+    return renameProject(projectPath, name)
+  })))
   ipcMain.handle("simulator:projects-migrate", guard(wrap((payload) => migrateTemplates(payload ?? {}))))
   ipcMain.handle("simulator:projects-choose-location", guardEvent(async (event) => {
     try {
@@ -468,6 +530,7 @@ function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow, getWorkspace
 
 module.exports = {
   registerProjectIpc,
+  projectNameOf,
   simulatorRoot,
   SKIP_TEMPLATE_IDS,
 }

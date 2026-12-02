@@ -4,6 +4,9 @@ const { screen } = require('electron')
 
 const FILE_NAME = 'editor-bounds.json'
 
+/** 프로젝트별로 기억하는 창 크기 항목의 최대 개수. 넘으면 오래된 것부터 지운다 */
+const MAX_PROJECT_ENTRIES = 60
+
 /** 저장된 값이 없을 때 쓰는 편집기 창 기본 크기 */
 const DEFAULT_EDITOR_SIZE = { width: 1600, height: 900 }
 
@@ -53,9 +56,30 @@ function clampToDisplay(bounds) {
   }
 }
 
-function readEditorBounds(userData) {
+/** 이미 열린 편집기와 겹치지 않게 위치를 (offset, offset) 만큼 옮긴다. 화면 밖으로 나가지 않게 보정한다 */
+function cascadeEditorBounds(bounds, offset) {
+  if (!isFiniteNumber(bounds.x) || !isFiniteNumber(bounds.y)) return bounds
+  return clampToDisplay({ ...bounds, x: bounds.x + offset, y: bounds.y + offset })
+}
+
+function readRawBounds(userData) {
   try {
     const raw = JSON.parse(fs.readFileSync(boundsPath(userData), 'utf8'))
+    return raw && typeof raw === 'object' ? raw : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * 편집기 창 크기를 읽는다. key(프로젝트 이름)로 저장된 값이 있으면 그것을, 없으면 마지막으로 닫은 창의 값을 쓴다.
+ * 예전 형식(프로젝트별 항목 없이 한 벌만 저장)도 그대로 읽힌다.
+ */
+function readEditorBounds(userData, key) {
+  try {
+    const all = readRawBounds(userData)
+    const projects = all.projects && typeof all.projects === 'object' ? all.projects : {}
+    const raw = key && projects[key] && typeof projects[key] === 'object' ? projects[key] : all
     if (!isFiniteNumber(raw.width) || !isFiniteNumber(raw.height)) return defaultCentered()
     const parsed = {
       width: raw.width,
@@ -72,7 +96,8 @@ function readEditorBounds(userData) {
   }
 }
 
-function saveEditorBounds(userData, window) {
+/** 창 크기를 프로젝트(key)별로 저장한다. 맨 위 값은 "마지막으로 쓴 창"으로 남겨 새 프로젝트의 기본값이 된다 */
+function saveEditorBounds(userData, window, key) {
   if (!window || window.isDestroyed()) return
   try {
     const isMaximized = window.isMaximized()
@@ -86,10 +111,19 @@ function saveEditorBounds(userData, window) {
       height: bounds.height,
       isMaximized,
     }
-    fs.writeFileSync(boundsPath(userData), `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+    const previous = readRawBounds(userData)
+    const projects = previous.projects && typeof previous.projects === 'object' ? { ...previous.projects } : {}
+    if (key) {
+      delete projects[key]
+      projects[key] = payload
+      for (const oldKey of Object.keys(projects).slice(0, Math.max(0, Object.keys(projects).length - MAX_PROJECT_ENTRIES))) {
+        delete projects[oldKey]
+      }
+    }
+    fs.writeFileSync(boundsPath(userData), `${JSON.stringify({ ...payload, projects }, null, 2)}\n`, 'utf8')
   } catch (error) {
     console.warn('Failed to save editor window bounds:', error)
   }
 }
 
-module.exports = { DEFAULT_EDITOR_SIZE, readEditorBounds, saveEditorBounds }
+module.exports = { DEFAULT_EDITOR_SIZE, readEditorBounds, saveEditorBounds, cascadeEditorBounds }

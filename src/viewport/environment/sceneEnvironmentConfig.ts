@@ -10,7 +10,7 @@ const ENVIRONMENT_EXPOSURE = 1.0;
  * punctual 공장 리그(HighBay 201.3, Process_Key 146.4, Dock_Daylight 477.5, Sun 1.0)와 겹치면
  * 이전 값 1.0은 과하게 밝아 보여, 절반으로 둔다.
  */
-const FACTORY_ENVIRONMENT_INTENSITY = 1;
+const FACTORY_ENVIRONMENT_INTENSITY = 1.0;
 
 /**
  * 기본 프리셋 HDR 강도.

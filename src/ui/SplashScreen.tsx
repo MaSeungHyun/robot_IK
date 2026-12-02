@@ -10,7 +10,7 @@ export default function SplashScreen() {
   const [progress, setProgress] = useState<SplashProgress>({
     percent: 0,
     done: false,
-    status: "LOADING ASSETS",
+    status: "Loading assets",
   });
 
   useEffect(() => {
@@ -23,14 +23,14 @@ export default function SplashScreen() {
           return {
             percent: 100,
             done: true,
-            status: next.status || current.status || "COMPLETE",
-            detail: next.detail || current.detail || "READY",
+            status: next.status || current.status || "Complete",
+            detail: next.detail || current.detail || "Ready",
           };
         }
         return {
           percent: Math.max(current.percent, next.percent),
           done: false,
-          status: next.status || current.status || "LOADING ASSETS",
+          status: next.status || current.status || "Loading assets",
           detail: next.detail || current.detail,
         };
       });
@@ -40,7 +40,7 @@ export default function SplashScreen() {
   // 로딩이 끝나기 전에는 100%를 보여 주지 않는다
   const percent = progress.done ? 100 : Math.min(99, Math.floor(progress.percent));
   const width = progress.done ? 100 : Math.min(progress.percent, 99);
-  const status = progress.done ? progress.status || "COMPLETE" : progress.status || "LOADING ASSETS";
+  const status = progress.done ? progress.status || "Complete" : progress.status || "Loading assets";
   const detail = progress.detail ?? "";
 
   return (
@@ -62,7 +62,7 @@ export default function SplashScreen() {
         <img src={logo} alt="Grapicar Twin Studio" className="relative -left-2 h-7" />
       </div>
 
-      <div className="absolute bottom-[22%] left-8 max-w-xl">
+      <div className="absolute bottom-[22%] left-8 max-w-xl flex flex-col">
         <h1 className="text-[34px] leading-none font-semibold tracking-tight">
           Design your factory
           <br />
@@ -102,7 +102,7 @@ export default function SplashScreen() {
 
         <div className="mt-3 flex min-h-4 justify-between gap-4 text-[11px] text-text-primary/45">
           <span className="min-w-0 flex-1 truncate lowercase">{detail}</span>
-          <span className="shrink-0">{progress.done ? "" : "PLEASE WAIT"}</span>
+          <span className="shrink-0">{progress.done ? "" : ""}</span>
         </div>
       </div>
     </main>

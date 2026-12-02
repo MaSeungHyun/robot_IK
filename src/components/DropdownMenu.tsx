@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { cn } from "@/lib/style";
 
@@ -6,6 +6,8 @@ export type DropdownMenuItem = {
   label: string;
   description?: string;
   disabled?: boolean;
+  /** 삭제처럼 되돌리기 어려운 항목. 빨간 글자로 표시하고 위에 구분선을 넣는다. */
+  danger?: boolean;
   onSelect: () => void;
 };
 
@@ -41,8 +43,9 @@ export default function DropdownMenu({
           )}
         >
           {items.map((item) => (
+            <Fragment key={item.label}>
+            {item.danger ? <DropdownMenuPrimitive.Separator className="my-1 h-px bg-white/10" /> : null}
             <DropdownMenuPrimitive.Item
-              key={item.label}
               disabled={item.disabled}
               onSelect={item.onSelect}
               className={cn(
@@ -51,13 +54,14 @@ export default function DropdownMenu({
                 "data-[disabled]:cursor-default data-[disabled]:opacity-40",
               )}
             >
-              <span className="text-xs text-text-primary">{item.label}</span>
+              <span className={cn("text-xs", item.danger ? "text-fault" : "text-text-primary")}>{item.label}</span>
               {item.description ? (
                 <span className="text-[10px] leading-snug text-text-secondary">
                   {item.description}
                 </span>
               ) : null}
             </DropdownMenuPrimitive.Item>
+            </Fragment>
           ))}
         </DropdownMenuPrimitive.Content>
       </DropdownMenuPrimitive.Portal>

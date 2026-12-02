@@ -15,7 +15,7 @@ type ProjectsApi = {
   list: () => Promise<ProjectIpcResult<ProjectListInfo>>;
   create: (payload: { name: string; companyId?: CompanyId; template?: SceneTemplate | null; directory?: string }) => Promise<ProjectIpcResult<ProjectOpenResult>>;
   open: (projectPath: string) => Promise<ProjectIpcResult<ProjectOpenResult>>;
-  save: (payload: { path: string; scene: SceneTemplate }) => Promise<ProjectIpcResult<ProjectSummary>>;
+  save: (payload: { path: string; scene: SceneTemplate; thumbnail?: Uint8Array | null }) => Promise<ProjectIpcResult<ProjectSummary>>;
   reveal: (projectPath: string) => Promise<ProjectIpcResult<{ revealed: boolean }>>;
   delete: (projectPath: string) => Promise<ProjectIpcResult<{ path: string }>>;
   rename: (payload: { path: string; name: string }) => Promise<ProjectIpcResult<ProjectSummary>>;
@@ -48,7 +48,7 @@ export function projectClient() {
     list: () => unwrap(api.list()),
     create: (payload: { name: string; companyId?: CompanyId; template?: SceneTemplate | null; directory?: string }) => unwrap(api.create(payload)),
     open: (projectPath: string) => unwrap(api.open(projectPath)),
-    save: (payload: { path: string; scene: SceneTemplate }) => unwrap(api.save(payload)),
+    save: (payload: { path: string; scene: SceneTemplate; thumbnail?: Uint8Array | null }) => unwrap(api.save(payload)),
     reveal: (projectPath: string) => unwrap(api.reveal(projectPath)),
     delete: (projectPath: string) => unwrap(api.delete(projectPath)),
     rename: (payload: { path: string; name: string }) => unwrap(api.rename(payload)),
