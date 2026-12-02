@@ -17,11 +17,13 @@ export function SettingsRow({
   label,
   info,
   hint,
+  className,
   children,
 }: {
   label: string;
   info?: ReactNode;
   hint?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -30,6 +32,7 @@ export function SettingsRow({
         "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-0",
         hint ? "grid-rows-[34px_auto] pb-1" : "min-h-[34px]",
         "shadow-[0_-1px_0_rgba(255,255,255,0.06)] first:shadow-none",
+        className,
       )}
     >
       <div className="flex min-w-0 items-center gap-1 text-xs font-medium tracking-[-0.01em] text-text-primary">

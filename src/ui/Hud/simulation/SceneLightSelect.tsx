@@ -19,7 +19,7 @@ export default function SceneLightSelect() {
         <InfoTip
           label="Scene Light 설명"
           title="Scene Light"
-          text="Blender의 Scene Light처럼 앰비언트와 부드러운 반구광으로 씬 전체를 균일하고 분명하게 밝힙니다. 슬라이더로 강도를 조절하고, 0이면 꺼집니다. 공장 조명 프리셋과 별개로 동작하며, 시뮬레이션 결과에는 영향이 없습니다."
+          text="장면 조명 강도를 선택합니다."
         />
       }
     >
