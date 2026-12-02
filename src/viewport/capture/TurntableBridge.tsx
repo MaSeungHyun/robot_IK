@@ -21,6 +21,8 @@ const { frames, width, height, elevation, startAzimuth, fov, margin, distanceSca
 export default function TurntableBridge() {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
+  const get = useThree((state) => state.get);
+  const setFrameloop = useThree((state) => state.setFrameloop);
 
   useEffect(() => {
     const gpu = isWebGPURenderer(gl);
@@ -73,6 +75,9 @@ export default function TurntableBridge() {
       });
       renderer.clippingPlanes = [new Plane(new Vector3(0, -1, 0), ROOF_CUT_HEIGHT)];
       const pixels = new Uint8Array(width * height * 4);
+      // 캡처 중 화면용 렌더 루프가 끼어들어 지붕 절단·격자 숨김 상태가 비치지 않게 잠시 멈춘다.
+      const previousFrameloop = get().frameloop;
+      setFrameloop("never");
 
       try {
         const elevationRad = (elevation * Math.PI) / 180;
@@ -114,6 +119,7 @@ export default function TurntableBridge() {
       } finally {
         renderer.setRenderTarget(previousTarget);
         renderer.clippingPlanes = previousClipping;
+        setFrameloop(previousFrameloop);
         for (const object of hidden) object.visible = true;
         target.dispose();
       }
@@ -124,7 +130,7 @@ export default function TurntableBridge() {
       return new Uint8Array(await blob.arrayBuffer());
     });
     return () => registerTurntableCapture(null);
-  }, [gl, scene]);
+  }, [gl, scene, get, setFrameloop]);
 
   return null;
 }
