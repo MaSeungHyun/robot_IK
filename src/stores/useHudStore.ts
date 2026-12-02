@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { useSceneStore } from "@/stores/useSceneStore";
-import type { AssetRailGroupId } from "@/constants/assetPresets";
+
 import type { InspectorTab, ObjectPropertiesTab, WorkspaceMode } from "@/types/hud";
 
 interface HudState {
@@ -11,8 +11,9 @@ interface HudState {
   selectWorkspaceMode: (mode: WorkspaceMode) => void;
   /** Open asset-rail flyout (rail group or "templates"); kept in the store so placement, selection, undo/redo
    *  and HUD remounts never close it. */
-  assetFlyout: AssetRailGroupId | "templates" | null;
-  setAssetFlyout: (id: AssetRailGroupId | "templates" | null) => void;
+  /** 에셋 레일 플라이아웃: 템플릿 · Assets(종류별 구역 한 패널) · Download(서버 카탈로그) */
+  assetFlyout: "templates" | "assets" | "library" | null;
+  setAssetFlyout: (id: "templates" | "assets" | "library" | null) => void;
   toggleInspectorTab: (tab: InspectorTab) => void;
   selectInspectorTab: (tab: InspectorTab) => void;
 }

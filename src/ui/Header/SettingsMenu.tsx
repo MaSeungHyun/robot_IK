@@ -5,7 +5,6 @@ import AutoConnectSelect from "@/ui/Hud/simulation/AutoConnectSelect";
 import CeilingSelect from "@/ui/Hud/simulation/CeilingSelect";
 import LoadAnimationSelect from "@/ui/Hud/simulation/LoadAnimationSelect";
 import RenderQualitySelect from "@/ui/Hud/simulation/RenderQualitySelect";
-import SceneLightSelect from "@/ui/Hud/simulation/SceneLightSelect";
 import ShadowQualitySelect from "@/ui/Hud/simulation/ShadowQualitySelect";
 import { SettingsSection } from "@/ui/Hud/simulation/SettingsSection";
 import { useSceneStore } from "@/stores/useSceneStore";
@@ -34,7 +33,7 @@ export default function SettingsMenu() {
           align="end"
           sideOffset={8}
           aria-label="시뮬레이션 설정"
-          className="relative z-50 w-[360px] overflow-hidden rounded-lg border border-brand-primary/20 bg-bg-primary text-text-primary shadow-2xl outline-none"
+          className="titlebar-no-drag relative z-50 w-[360px] overflow-hidden rounded-lg border border-brand-primary/20 bg-bg-primary text-text-primary shadow-2xl outline-none"
           onOpenAutoFocus={(event) => event.preventDefault()}
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-primary/35 to-transparent" />
@@ -55,7 +54,6 @@ export default function SettingsMenu() {
             </SettingsSection>
             <SettingsSection title="조명">
               <ShadowQualitySelect />
-              <SceneLightSelect />
             </SettingsSection>
             <SettingsSection title="시뮬레이션">
               <CeilingSelect />

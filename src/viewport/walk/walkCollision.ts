@@ -1,6 +1,6 @@
 import { PERSON_COLLISION_RADIUS } from "@/constants/people";
 import { footprint } from "@/domain/amr/navigation/layoutNavigation";
-import type { SceneEquipment } from "@/types/layout";
+import type { EquipmentSettings, SceneEquipment } from "@/types/layout";
 
 /** Oriented floor rectangle (centre, yaw, full width along local x, depth along local z). */
 export type WalkRect = { x: number; z: number; yaw: number; w: number; d: number };
@@ -30,7 +30,11 @@ const world = (r: WalkRect, lx: number, lz: number) => {
  * Static obstacles for walking: equipment footprints and the four walls of every walled room, with door openings cut
  * out (a door rect, deepened across the wall, lets the walker through).
  */
-export function walkObstacles(objects: readonly SceneEquipment[], doorWidth: (id: string) => number | undefined) {
+export function walkObstacles(
+  objects: readonly SceneEquipment[],
+  doorWidth: (id: string) => number | undefined,
+  settings?: Record<string, EquipmentSettings | undefined>,
+) {
   const solids: WalkRect[] = [], doors: WalkRect[] = [];
   for (const o of objects) {
     if (o.kind === "door") {
@@ -48,7 +52,7 @@ export function walkObstacles(objects: readonly SceneEquipment[], doorWidth: (id
         solids.push({ x, z, yaw: o.yaw, w, d });
       }
     } else {
-      const [w, d] = footprint(o.kind);
+      const [w, d] = footprint(o.kind, o, settings?.[o.id]?.conveyorRole, settings?.[o.id]);
       solids.push({ x: o.x, z: o.z, yaw: o.yaw, w, d });
     }
   }

@@ -44,6 +44,7 @@ export default function AppHelpDialog({
                 <li>삭제 — Del</li>
                 <li>선택 / 이동 / 회전 / 연결 — W / G / R / L</li>
                 <li>선택 항목으로 이동 — F</li>
+                <li>미니맵 — M</li>
                 <li>카메라 프리셋 (재생 중) — 1~0, 저장은 Shift+1~0</li>
                 {import.meta.env.DEV ? <li>성능 오버레이 — Shift+P</li> : null}
               </ul>

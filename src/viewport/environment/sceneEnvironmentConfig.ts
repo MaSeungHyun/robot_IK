@@ -1,5 +1,6 @@
 import { AgXToneMapping, EquirectangularReflectionMapping, LinearSRGBColorSpace, type Texture } from "three";
 import { EXRLoader } from "three/examples/jsm/loaders/EXRLoader.js";
+import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import hdrUrl from "@/assets/hdr/factory_hdr.exr?url";
 
 /** AgX 노출. 렌더러·후처리 공통. */
@@ -42,6 +43,20 @@ function loadEnvironmentSource() {
     return texture;
   });
   return source;
+}
+
+/** 사용자가 불러온 .hdr/.exr 파일을 환경 텍스처로 만든다. 호출자가 dispose 한다. */
+export async function loadEnvironmentFromFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const loader = name.toLowerCase().endsWith(".exr") ? new EXRLoader() : new RGBELoader();
+    const texture = await loader.loadAsync(url);
+    texture.mapping = EquirectangularReflectionMapping;
+    texture.needsUpdate = true;
+    return texture;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** 캐시된 EXR 원본을 복제한 텍스처. 호출자가 dispose 한다. */

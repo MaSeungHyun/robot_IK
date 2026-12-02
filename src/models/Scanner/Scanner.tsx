@@ -8,12 +8,19 @@ import type { ScannerInspection } from "@/domain/scanner/ScannerInspection";
 import type { SceneEquipment } from "@/types/layout";
 import type { ScanResult } from "@/types/scanner";
 import { createScannerModel } from "@/models/Scanner/scannerModel";
+import { useServerAssetModelUrl } from "@/domain/server/serverAssetUrl";
+import { usePublishServerAssetBounds } from "@/domain/server/usePublishServerAssetBounds";
+import { useSceneStore } from "@/stores/useSceneStore";
 
 type Props = { entity: SceneEquipment; inspection?: ScannerInspection };
 
 export default function Scanner({ entity, inspection }: Props) {
-  const { scene } = useGLTF(scannerUrl);
+  // 이 프로젝트에 받은 서버 스캐너면 그 GLB (같은 ScanTunnel 구조). 아직 안 받았으면 기본 모델
+  const serverAsset = useSceneStore((state) => state.settings[entity.id]?.serverAsset);
+  const downloaded = useServerAssetModelUrl(serverAsset);
+  const { scene } = useGLTF(downloaded ?? scannerUrl);
   const scanner = useMemo(() => createScannerModel(scene), [scene]);
+  usePublishServerAssetBounds(downloaded ? serverAsset : undefined, scanner.model);
   const lastResult = useRef<ScanResult | null>(null);
   const colors = useRef<Record<ScanResult, string>>({ safe: "", fault: "" });
 

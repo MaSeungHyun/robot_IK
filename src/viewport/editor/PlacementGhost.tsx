@@ -1,28 +1,34 @@
 import type { EquipmentKind } from "@/types/layout";
 import ConveyorGhost from "@/viewport/editor/ConveyorGhost";
+import GhostFallback from "@/viewport/editor/GhostFallback";
 import ModelGhost from "@/viewport/editor/ModelGhost";
 import ProceduralGhost from "@/viewport/editor/ProceduralGhost";
+import { placementGhostKind, placementGhostUrl } from "@/viewport/editor/placementGhostUrl";
 import { DOOR_CONFIG } from "@/constants/door";
+import { palletUrl } from "@/constants/modelAssets";
+import { serverAssetModelUrl } from "@/domain/server/serverAssetUrl";
 import { useSceneStore } from "@/stores/useSceneStore";
-import { isForkliftRole } from "@/types/layout";
 import { AMR_DECK } from "@/constants/cycle";
 
 export default function PlacementGhost({ kind }: { kind: EquipmentKind }) {
-  // The forklift asset is an AMR with amrRole "forklift": preview its own model, not the AMR.
-  const forklift = useSceneStore((state) => kind === "amr" && isForkliftRole(state.pendingPreset?.amrRole));
-  // AGV (amrRole "agv") and Rack_m (rackType "mobile") are procedural models, not AMR.glb / Rack.glb.
+  const preset = useSceneStore((state) => state.pendingPreset);
+  // AGV / Rack_m / AS/RS / crane use procedural meshes unless this card has its own (downloaded) GLB.
   const procedural = useSceneStore((state) =>
     kind === "amr" && state.pendingPreset?.amrRole === "agv" ? "agv"
       : kind === "rack" && state.pendingPreset?.rackType === "mobile" ? "rack-mobile"
         : kind === "rack" && state.pendingPreset?.rackType === "asrs" ? "rack-asrs"
           : kind === "crane" ? "crane" : null);
-  // A shuttle AMR is placed with its pallet mounted (store add()): show it on the deck.
-  const shuttle = useSceneStore((state) => kind === "amr" && state.pendingPreset?.amrRole === "shuttle");
+  const shuttle = kind === "amr" && preset?.amrRole === "shuttle";
+  const downloaded = serverAssetModelUrl(preset?.serverAsset);
+  const url = placementGhostUrl(kind, preset);
+  const processKind = placementGhostKind(kind, preset);
+  const useGlb = Boolean((downloaded || !procedural) && url && processKind);
+
   return (
     <group>
       {shuttle && (
         <group position={[0, AMR_DECK, 0]}>
-          <ModelGhost kind="pallet" />
+          <ModelGhost kind="pallet" url={palletUrl} />
         </group>
       )}
       {kind === "conveyor" ? (
@@ -60,10 +66,12 @@ export default function PlacementGhost({ kind }: { kind: EquipmentKind }) {
             depthWrite={false}
            toneMapped={false} fog={false} />
         </mesh>
+      ) : useGlb && processKind && url ? (
+        <ModelGhost kind={processKind} url={url} />
       ) : procedural ? (
         <ProceduralGhost kind={procedural} />
       ) : (
-        <ModelGhost kind={forklift ? "forklift" : kind as Exclude<EquipmentKind, "conveyor" | "floor" | "door" | "dock" | "crane">} />
+        <GhostFallback />
       )}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}

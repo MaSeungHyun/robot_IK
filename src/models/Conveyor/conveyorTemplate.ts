@@ -282,9 +282,9 @@ function ribbon(turn: ConveyorTurn, width: number, depth: number) {
   return new ExtrudeGeometry(shape, { depth, bevelEnabled: false });
 }
 /** Immutable shared geometry/materials: clones only retain independent transforms. */
-export function conveyorTemplate(turn: ConveyorTurn = "straight", rail?: Object3D, role: ConveyorRole = "box") {
+export function conveyorTemplate(turn: ConveyorTurn = "straight", rail?: Object3D, role: ConveyorRole = "box", sourceKey = "builtin") {
   const accented = turn === "straight" && role === "outbound";
-  const key = `${turn === "straight" && rail ? "rail" : rail ? `${turn}:rail` : turn}${accented ? `:${role}` : ""}`;
+  const key = `${sourceKey}:${turn === "straight" && rail ? "rail" : rail ? `${turn}:rail` : turn}${accented ? `:${role}` : ""}`;
   let template = templates.get(key);
   if (template) return template;
   template = new Group();

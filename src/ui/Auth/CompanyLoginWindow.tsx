@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import CompanyLoginGate from "@/ui/Auth/CompanyLoginGate";
+import Login from "@/ui/Auth/Login";
 import { isMacAppWindow, syncTitleBarOverlay } from "@/lib/appWindow";
 import { isElectron } from "@/lib/isElectron";
 import { cn } from "@/lib/style";
@@ -28,7 +28,7 @@ export default function CompanyLoginWindow() {
         <img src={logo} alt="Grapicar Twin Studio" className="h-6" />
       </header>
       <div className="relative min-h-0 flex-1">
-        <CompanyLoginGate layout="page" />
+        <Login layout="page" />
       </div>
     </div>
   );

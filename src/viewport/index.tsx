@@ -12,6 +12,7 @@ import ModelWarmup from "@/viewport/ModelWarmup";
 import ProgramPin from "@/viewport/ProgramPin";
 import ModelLoader from "@/viewport/models/ModelLoader";
 import ThumbnailBaker from "@/viewport/thumbnails/ThumbnailBaker";
+import TurntableBridge from "@/viewport/capture/TurntableBridge";
 import ViewportCamera from "@/viewport/camera/ViewportCamera";
 import EditorOverlays from "@/viewport/editor/EditorOverlays";
 import PostProcessing from "./PostProcessing";
@@ -90,6 +91,7 @@ export default function Viewport() {
           <ViewportCamera />
           {import.meta.env.DEV && <PerfCollector />}
           <MinimapProbe />
+          <TurntableBridge />
           <Selection>
             <ModelLoader />
             <ModelWarmup />

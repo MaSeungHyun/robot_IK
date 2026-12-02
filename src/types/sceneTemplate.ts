@@ -1,4 +1,5 @@
 import type { TemplateLink } from "@/types/links";
+import type { WorldSettings } from "@/stores/useViewportSettingsStore";
 import type { ConveyorPathId } from "@/domain/conveyor/conveyorPaths";
 import type { ConveyorTurn, EquipmentKind, EquipmentPose, EquipmentSettings, FloorSize } from "@/types/layout";
 
@@ -50,6 +51,8 @@ export type SceneTemplate = {
   lighting?: TemplateLighting;
   /** Global "자동 연결" (default true): relations without a 🔗 link pick the nearest target; false = they wait with a warning. */
   autoConnect?: boolean;
+  /** 월드 설정(장면 조명, HDR, 배경, 노출). 없으면 기본값. 프로젝트마다 저장된다. */
+  world?: Partial<WorldSettings>;
   /** Optional default camera view + bookmarks (see TemplateCamera). */
   camera?: TemplateCamera;
   /** Optional scripted show drawn by src/demo (e.g. "car-door-asrs"); the template's own equipment is then just scenery. */

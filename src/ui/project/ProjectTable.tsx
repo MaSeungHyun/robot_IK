@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@/lib/style";
 import type { ProjectSummary } from "@/types/project";
 import { formatDateTime, formatRelativeDay } from "@/utils/projectDate";
@@ -14,6 +15,8 @@ type ProjectTableProps = ProjectActions & {
   selectedPath: string | null;
   busy?: boolean;
   onSelect: (project: ProjectSummary) => void;
+  /** "모든 프로젝트" 제목 오른쪽에 놓을 버튼들 */
+  headerActions?: ReactNode;
 };
 
 const HEAD = "px-3 py-1.5 font-normal";
@@ -25,13 +28,17 @@ export default function ProjectTable({
   selectedPath,
   busy,
   onSelect,
+  headerActions,
   ...actions
 }: ProjectTableProps) {
   const scroll = "min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] scrollbar-thin";
 
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-1.5" aria-label="전체 프로젝트">
-      <h2 className="shrink-0 text-[13px] font-semibold text-text-secondary">모든 프로젝트</h2>
+      <div className="flex shrink-0 items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold text-text-primary">모든 프로젝트</h2>
+        {headerActions && <div className="flex items-center gap-2">{headerActions}</div>}
+      </div>
       {projects.length === 0 ? (
         <p className="px-3 py-10 text-center text-[13px] text-offline">등록된 프로젝트가 없습니다.</p>
       ) : view === "card" ? (
@@ -78,7 +85,7 @@ export default function ProjectTable({
                     <td className="px-3">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <div className="h-[30px] w-11 shrink-0 overflow-hidden rounded-[3px] border border-brand-primary/30 bg-[#0f1114]">
-                          <ProjectThumbnail src={project.thumbnail} alt="" />
+                          <ProjectThumbnail src={project.thumbnail} projectPath={project.path} hasTurntable={project.hasTurntable} version={project.updatedAt} alt="" />
                         </div>
                         <span className="truncate text-sm font-semibold text-text-primary">{project.name}</span>
                       </div>

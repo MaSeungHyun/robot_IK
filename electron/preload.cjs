@@ -38,6 +38,7 @@ const PROJECT_CHANNELS = {
   create: 'simulator:projects-create',
   open: 'simulator:projects-open',
   save: 'simulator:projects-save',
+  readTurntable: 'simulator:projects-turntable',
   reveal: 'simulator:projects-reveal',
   delete: 'simulator:projects-delete',
   rename: 'simulator:projects-rename',
@@ -45,6 +46,22 @@ const PROJECT_CHANNELS = {
   pick: 'simulator:projects-pick',
   chooseLocation: 'simulator:projects-choose-location',
   revealRoot: 'simulator:projects-reveal-root',
+}
+
+/** electron/serverClient.cjs 의 CHANNELS 와 같아야 한다 */
+const SERVER_CHANNELS = {
+  login: 'server:login',
+  ping: 'server:ping',
+  logout: 'server:logout',
+  session: 'server:session',
+  assetsList: 'server:assets-list',
+  assetThumbnail: 'server:asset-thumbnail',
+  assetDownload: 'server:asset-download',
+  assetCacheStatus: 'server:asset-cache-status',
+  assetDelete: 'server:asset-delete',
+  assetsPrepare: 'server:assets-prepare',
+  prepareProgress: 'server:assets-prepare-progress',
+  downloadProgress: 'server:asset-download-progress',
 }
 
 const SET_TITLE_CHANNEL = 'simulator:set-window-title'
@@ -66,6 +83,9 @@ const ALLOW_CLOSE_CHANNEL = 'simulator:allow-close'
 /** electron/main.cjs 의 DISMISS_CLOSE_CHANNEL 과 같아야 한다 */
 const DISMISS_CLOSE_CHANNEL = 'simulator:dismiss-close'
 
+/** electron/main.cjs 의 CLOSE_ACK_CHANNEL 과 같아야 한다 */
+const CLOSE_ACK_CHANNEL = 'simulator:close-ack'
+
 const GET_VERSION_CHANNEL = 'simulator:get-version'
 
 /** electron/main.cjs 의 COMPANY_ID_ARG_PREFIX 와 같아야 한다 */
@@ -73,6 +93,9 @@ const COMPANY_ID_ARG_PREFIX = '--simulator-company='
 
 /** electron/main.cjs 의 PROJECT_PATH_ARG_PREFIX 와 같아야 한다 */
 const PROJECT_PATH_ARG_PREFIX = '--simulator-project='
+
+/** electron/main.cjs 의 ASSET_SCOPE_ARG_PREFIX 와 같아야 한다 */
+const ASSET_SCOPE_ARG_PREFIX = '--simulator-asset-scope='
 
 function isCompanyId(value) {
   return value === 'grapicar' || value === 'hyundai-wia'
@@ -126,6 +149,35 @@ function getCompanyId() {
     return null
   }
 }
+
+/** 이 편집기 창의 서버 에셋 범위 토큰 (simulator-asset://project/<scope>/...). 편집기 창이 아니면 null */
+function getAssetScope() {
+  const arg = process.argv.find((value) => typeof value === 'string' && value.startsWith(ASSET_SCOPE_ARG_PREFIX))
+  const value = arg ? arg.slice(ASSET_SCOPE_ARG_PREFIX.length) : ''
+  return /^[a-f0-9]{32}$/.test(value) ? value : null
+}
+
+/** 페이지가 다시 불러질 때마다 preload 가 다시 실행된다. 리스너는 여기서 바로 달아, React 가 붙기 전의 닫기 요청도 받는다 */
+let closeRequestedCallback = null
+let pendingCloseReason = null
+
+function closeReasonOf(value) {
+  return value === 'close' ? 'close' : 'quit'
+}
+
+function deliverCloseRequested(reason) {
+  const callback = closeRequestedCallback
+  if (typeof callback !== 'function') return false
+  ipcRenderer.send(CLOSE_ACK_CHANNEL)
+  callback(reason)
+  return true
+}
+
+ipcRenderer.on(CLOSE_REQUESTED_CHANNEL, (_event, reason) => {
+  const value = closeReasonOf(reason)
+  if (deliverCloseRequested(value)) return
+  pendingCloseReason = value
+})
 
 function getPendingProjectPath() {
   const arg = process.argv.find((value) => typeof value === 'string' && value.startsWith(PROJECT_PATH_ARG_PREFIX))
@@ -181,14 +233,18 @@ contextBridge.exposeInMainWorld('electronApp', {
   allowClose: (reason) => ipcRenderer.invoke(ALLOW_CLOSE_CHANNEL, reason === 'close' ? 'close' : 'quit').then(() => undefined),
   /** 저장 확인을 취소한다 */
   dismissClose: () => ipcRenderer.invoke(DISMISS_CLOSE_CHANNEL).then(() => undefined),
-  /** 창 닫기(X) 또는 앱 종료 요청 */
+  /** 창 닫기(X) 또는 앱 종료 요청. 구독 전에 온 요청은 한 번 전달한다. 구독 해제 시 리스너를 떼어 중복 구독을 막는다 */
   onCloseRequested: (callback) => {
     if (typeof callback !== 'function') return () => {}
-    const handler = (_event, reason) => {
-      callback(reason === 'close' ? 'close' : 'quit')
+    closeRequestedCallback = callback
+    if (pendingCloseReason) {
+      const reason = pendingCloseReason
+      pendingCloseReason = null
+      deliverCloseRequested(reason)
     }
-    ipcRenderer.on(CLOSE_REQUESTED_CHANNEL, handler)
-    return () => ipcRenderer.removeListener(CLOSE_REQUESTED_CHANNEL, handler)
+    return () => {
+      if (closeRequestedCallback === callback) closeRequestedCallback = null
+    }
   },
   /** 패키지 버전 */
   appVersion: (() => {
@@ -207,6 +263,7 @@ contextBridge.exposeInMainWorld('electronApp', {
     create: (payload) => ipcRenderer.invoke(PROJECT_CHANNELS.create, payload),
     open: (projectPath) => ipcRenderer.invoke(PROJECT_CHANNELS.open, projectPath),
     save: (payload) => ipcRenderer.invoke(PROJECT_CHANNELS.save, payload),
+    readTurntable: (projectPath) => ipcRenderer.invoke(PROJECT_CHANNELS.readTurntable, projectPath),
     reveal: (projectPath) => ipcRenderer.invoke(PROJECT_CHANNELS.reveal, projectPath),
     delete: (projectPath) => ipcRenderer.invoke(PROJECT_CHANNELS.delete, projectPath),
     rename: (payload) => ipcRenderer.invoke(PROJECT_CHANNELS.rename, payload),
@@ -214,6 +271,52 @@ contextBridge.exposeInMainWorld('electronApp', {
     pick: () => ipcRenderer.invoke(PROJECT_CHANNELS.pick),
     chooseLocation: () => ipcRenderer.invoke(PROJECT_CHANNELS.chooseLocation),
     revealRoot: () => ipcRenderer.invoke(PROJECT_CHANNELS.revealRoot),
+  },
+  /** Factory Simulator Server. 토큰은 메인 프로세스에만 있고 여기서는 계정·에셋 정보만 오간다 */
+  server: {
+    /** 받은 에셋 URL 에 넣는 이 창의 프로젝트 범위 토큰. 편집기 창이 아니면 null */
+    assetScope: getAssetScope(),
+    login: (payload) => ipcRenderer.invoke(SERVER_CHANNELS.login, {
+      username: typeof payload?.username === 'string' ? payload.username : '',
+      password: typeof payload?.password === 'string' ? payload.password : '',
+    }),
+    ping: () => ipcRenderer.invoke(SERVER_CHANNELS.ping),
+    logout: () => ipcRenderer.invoke(SERVER_CHANNELS.logout),
+    session: () => ipcRenderer.invoke(SERVER_CHANNELS.session),
+    assetsList: () => ipcRenderer.invoke(SERVER_CHANNELS.assetsList),
+    assetThumbnail: (payload) => ipcRenderer.invoke(SERVER_CHANNELS.assetThumbnail, {
+      id: String(payload?.id ?? ''),
+      version: String(payload?.version ?? ''),
+      thumbnailRev: typeof payload?.thumbnailRev === 'string' ? payload.thumbnailRev : '',
+    }),
+    assetDownload: (payload) => ipcRenderer.invoke(SERVER_CHANNELS.assetDownload, { id: String(payload?.id ?? '') }),
+    assetCacheStatus: () => ipcRenderer.invoke(SERVER_CHANNELS.assetCacheStatus),
+    assetDelete: (payload) => ipcRenderer.invoke(SERVER_CHANNELS.assetDelete, {
+      id: String(payload?.id ?? ''),
+      version: String(payload?.version ?? ''),
+    }),
+    onDownloadProgress: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const handler = (_event, payload) => {
+        if (payload && typeof payload === 'object') callback(payload)
+      }
+      ipcRenderer.on(SERVER_CHANNELS.downloadProgress, handler)
+      return () => ipcRenderer.removeListener(SERVER_CHANNELS.downloadProgress, handler)
+    },
+    /** 프로젝트를 열 때 이 프로젝트가 쓰는 서버 에셋을 확인하고 없는 것을 받는다. refs 는 장면에 배치된 { id, version } */
+    assetsPrepare: (payload) => ipcRenderer.invoke(SERVER_CHANNELS.assetsPrepare, {
+      refs: Array.isArray(payload?.refs)
+        ? payload.refs.slice(0, 200).map((ref) => ({ id: String(ref?.id ?? ''), version: String(ref?.version ?? '') }))
+        : [],
+    }),
+    onPrepareProgress: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const handler = (_event, payload) => {
+        if (payload && typeof payload === 'object') callback(payload)
+      }
+      ipcRenderer.on(SERVER_CHANNELS.prepareProgress, handler)
+      return () => ipcRenderer.removeListener(SERVER_CHANNELS.prepareProgress, handler)
+    },
   },
   setWindowTitle: (title) => ipcRenderer.invoke(SET_TITLE_CHANNEL, title),
   minimizeWindow: () => ipcRenderer.invoke(WINDOW_MINIMIZE_CHANNEL).then(() => undefined),

@@ -11,8 +11,8 @@ import { groupPropsBySource } from "@/viewport/props/propSources";
  * (GlbProps), equipment waits until the structure chunk is on screen, then drops in by load order.
  * Play stays blocked until everything is revealed (useTemplateLoadStore.active).
  */
-export function loadTemplateProgressive(template: SceneTemplate) {
-  if (!applySceneTemplate(template)) return false;
+export function loadTemplateProgressive(template: SceneTemplate, options?: { lenient?: boolean }) {
+  if (!applySceneTemplate(template, false, options)) return false;
   const sources = groupPropsBySource(useSceneStore.getState().props).length;
   useTemplateLoadStore.getState().begin(sources);
   if (useViewportSettingsStore.getState().loadAnimation) holdDropIn(useSceneStore.getState().objects);

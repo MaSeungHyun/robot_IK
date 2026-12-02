@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { filterCatalogTemplates } from "@/constants/companyCatalogs";
 import { SCENE_TEMPLATES } from "@/constants/sceneTemplates";
 import { isProjectApiAvailable, projectClient } from "@/domain/project/projectClient";
+import { prepareProjectAssets } from "@/domain/server/prepareProjectAssets";
 import { allowAppWindowClose, dismissAppWindowClose, openProjectEditorWindow, switchCompanyWindow } from "@/lib/appWindow";
 import { isElectronEditorWindow, isElectronManagerWindow } from "@/lib/isElectron";
 import { loadTemplateProgressive } from "@/stores/actions/loadTemplate";
@@ -10,6 +11,7 @@ import { stop } from "@/stores/actions/playback";
 import { useCompanyStore } from "@/stores/useCompanyStore";
 import { useSceneStore } from "@/stores/useSceneStore";
 import { useSimulationStore } from "@/stores/useSimulationStore";
+import { captureTurntable } from "@/viewport/capture/turntableCapture";
 import { renderMinimapThumbnail } from "@/viewport/minimap/minimapThumbnail";
 import type { CompanyId } from "@/types/company";
 import type { ProjectSummary } from "@/types/project";
@@ -31,7 +33,8 @@ function templatesForCompany(companyId: CompanyId | null): SceneTemplate[] {
 }
 
 function applyScene(scene: SceneTemplate) {
-  loadTemplateProgressive(scene);
+  // 저장된 프로젝트는 연결·배치 검증에 걸려도 열린다. 문제는 배치 오류 패널에 보이고 고치면 재생할 수 있다.
+  loadTemplateProgressive(scene, { lenient: true });
 }
 
 /**
@@ -236,6 +239,9 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         await get().refresh();
         return true;
       }
+      // 편집기 창이 시작할 때 프로젝트를 올리는 경우: 장면을 올리기 전(스플래시)에 이 프로젝트의 서버 에셋을 확인하고 받는다.
+      // 실패해도 막지 않는다 (기본 모델 + Download 안내로 열린다)
+      if (options?.inPlace && isElectronEditorWindow()) await prepareProjectAssets(opened.scene);
       applyScene(opened.scene);
       set({ current: opened, browsing: false, dirty: false, lastSavedAt: opened.updatedAt, busy: false });
       await get().refresh();
@@ -282,7 +288,8 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       });
       // 썸네일은 부가 정보라 만들지 못해도 저장은 계속한다.
       const thumbnail = await renderMinimapThumbnail().catch(() => null);
-      const saved = await client.save({ path: current.path, scene, thumbnail });
+      const turntable = await captureTurntable().catch(() => null);
+      const saved = await client.save({ path: current.path, scene, thumbnail, turntable });
       set({ current: { ...current, ...saved }, dirty: false, lastSavedAt: saved.updatedAt, busy: false });
       await get().refresh();
       return true;

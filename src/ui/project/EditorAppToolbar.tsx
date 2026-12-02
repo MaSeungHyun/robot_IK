@@ -1,6 +1,6 @@
-import type { MouseEvent } from "react";
+import { useEffect, type MouseEvent } from "react";
 import AppSymbol from "@/components/AppSymbol";
-import { isMacAppWindow, toggleMaximizeAppWindow } from "@/lib/appWindow";
+import { isMacAppWindow, isWindowsAppWindow, syncTitleBarOverlay, toggleMaximizeAppWindow } from "@/lib/appWindow";
 import { isElectron } from "@/lib/isElectron";
 import { cn } from "@/lib/style";
 import AutoLayoutToggle from "@/ui/Header/AutoLayoutToggle";
@@ -10,6 +10,7 @@ import PlaybackButtons from "@/ui/Header/PlaybackButtons";
 import SettingsMenu from "@/ui/Header/SettingsMenu";
 import SimulationClock from "@/ui/Header/SimulationClock";
 import ViewToggles from "@/ui/Header/ViewToggles";
+import WorldMenu from "@/ui/Header/WorldMenu";
 import PlaybackSpeedSelect from "@/ui/Hud/simulation/PlaybackSpeedSelect";
 import AppMenubar from "@/ui/project/AppMenubar";
 import WindowControls from "@/ui/project/WindowControls";
@@ -23,6 +24,11 @@ import WalkModeButton from "@/viewport/walk/WalkModeButton";
 export default function EditorAppToolbar() {
   const electron = isElectron();
   const mac = electron && isMacAppWindow();
+  const windows = electron && isWindowsAppWindow();
+
+  useEffect(() => {
+    if (electron) syncTitleBarOverlay();
+  }, [electron]);
 
   const onHeaderDoubleClick = (event: MouseEvent<HTMLElement>) => {
     // drag 영역은 렌더러로 이벤트가 오지 않는다. 네이티브 캡션 더블클릭이 기본 경로고,
@@ -30,6 +36,8 @@ export default function EditorAppToolbar() {
     if (!electron || event.defaultPrevented || event.button !== 0) return;
     const target = event.target;
     if (!(target instanceof Element) || target.closest(".titlebar-no-drag")) return;
+    // 설정·월드 팝업처럼 포털로 body 에 그려진 요소의 더블클릭도 React 트리를 따라 여기까지 올라온다. 헤더 DOM 밖이면 무시한다.
+    if (!event.currentTarget.contains(target)) return;
     void toggleMaximizeAppWindow();
   };
 
@@ -42,6 +50,7 @@ export default function EditorAppToolbar() {
         "pointer-events-auto relative z-[455] grid h-10 w-full shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-brand-primary/20 bg-bg-primary px-2 text-text-primary",
         electron && "electron-editor-header",
         mac && "electron-window-header-mac",
+        windows && "electron-window-header-win",
       )}
     >
       <div className="flex min-w-0 items-center">
@@ -61,6 +70,7 @@ export default function EditorAppToolbar() {
       <div className="flex h-full min-w-0 flex-nowrap items-center justify-end gap-2">
         <div className="titlebar-no-drag flex min-w-0 flex-nowrap items-center justify-end gap-2">
           <AutoLayoutToggle />
+          <WorldMenu />
           <InspectorTabs />
           <ViewToggles />
           <WalkModeButton />

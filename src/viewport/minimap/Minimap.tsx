@@ -7,6 +7,7 @@ import {
   minimapCommands,
   minimapLive,
 } from "@/viewport/minimap/minimapBridge";
+import { isImeKey, isShortcutUiBlocked, isTypingInField } from "@/lib/keyboard";
 import { cn } from "@/lib/style";
 import {
   CATEGORY,
@@ -112,6 +113,27 @@ export default function Minimap() {
     return () => observer.disconnect();
   }, [enabled, fullscreen]);
 
+  // M toggles the minimap on/off (no modifiers). Ignored while typing or when a modal UI is open.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.code !== "KeyM" ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.repeat ||
+        event.defaultPrevented
+      )
+        return;
+      if (isImeKey(event) || isTypingInField(event.target) || isShortcutUiBlocked(event)) return;
+      event.preventDefault();
+      useViewportSettingsStore.getState().toggleMinimap();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // Esc closes fullscreen; leaving the component (minimap off/unmount) also restores render settings.
   useEffect(() => {
     if (!fullscreen) return;
@@ -137,15 +159,16 @@ export default function Minimap() {
     element.height = Math.round(H * dpr);
     const colors = minimapColors();
     const draw = () => {
-      const { objects } = useSceneStore.getState();
-      view.current = computeView(objects, W, H, PAD);
+      const { objects, settings } = useSceneStore.getState();
+      view.current = computeView(objects, W, H, PAD, settings);
       const { scale, ox, oz } = view.current;
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
       context.clearRect(0, 0, W, H);
       const amrIds = drawLayout(context, objects, view.current, {
         colors,
-        doorWidthOf: (id) => useSceneStore.getState().settings[id]?.doorWidth ?? 4,
+        doorWidthOf: (id) => settings[id]?.doorWidth ?? 4,
         live: minimapLive,
+        settings,
       });
       // Forklifts: live carriers without an "amr" scene object of their own.
       let forklifts = 0;
@@ -238,7 +261,7 @@ export default function Minimap() {
         <button
           type="button"
           aria-label="미니맵 끄기"
-          title="끄기"
+          title="끄기 (M)"
           onClick={toggleMinimap}
           className={ICON_BUTTON}
         >

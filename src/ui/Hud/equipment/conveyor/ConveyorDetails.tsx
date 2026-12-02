@@ -16,7 +16,7 @@ import { beltConnections, beltLength } from "@/domain/conveyor/conveyorLayout";
 import { palletFeeds } from "@/domain/cycle/palletFeed";
 import { SPEED_LIMITS } from "@/domain/simulation/equipmentSpeeds";
 import type { ConveyorTurn } from "@/types/layout";
-import { isRailInOutRole } from "@/types/layout";
+import { supportsConveyorLength } from "@/viewport/editor/ConveyorLengthHandles";
 import { isCraneLinkedConveyor } from "@/domain/layout/linkConstraints";
 import ConveyorLengthSetting from "@/ui/Hud/equipment/conveyor/ConveyorLengthSetting";
 import ShuttleZoneSetting from "@/ui/Hud/equipment/conveyor/ShuttleZoneSetting";
@@ -71,6 +71,9 @@ export default function ConveyorDetails({ object }: EquipmentDetailProps) {
   const previous = objects.find((candidate) => candidate.id === previousId);
   const next = connections.next.get(object.id);
 
+  // 길이를 바꿀 수 있는 컨베이어는 설정의 입력칸(속도 위)에서 길이를 보고 바꾼다. 아니면 요약에 길이만 보여 준다.
+  const lengthEditable = supportsConveyorLength(object, settings[object.id]?.conveyorRole, Boolean(settings[object.id]?.serverAsset));
+
   const status = (
     <Badge tone={!enabled ? "offline" : running ? "operating" : "idle"}>
       {!enabled ? "중지" : running ? "이송 중" : "일시 정지"}
@@ -81,7 +84,7 @@ export default function ConveyorDetails({ object }: EquipmentDetailProps) {
     <EquipmentDetailLayout object={object} status={status} summary={
       <DetailRows rows={[
         { label: "구간 형태", value: TURN_LABELS[object.conveyorTurn ?? "straight"] },
-        { label: "구간 길이", value: formatMetric(beltLength(object), "m", 2) },
+        ...(lengthEditable ? [] : [{ label: "구간 길이", value: formatMetric(beltLength(object), "m", 2) }]),
         { label: "앞 구간", value: previous?.name ?? "없음 · 박스 생성 구간" },
         { label: "다음 구간", value: next?.name ?? "없음 · 라인 종료" },
         { label: "모터 온도", value: metric(telemetry?.motorTemperatureC, "°C") },
@@ -90,7 +93,8 @@ export default function ConveyorDetails({ object }: EquipmentDetailProps) {
       ]} />
     } settings={
       <DetailSection title="컨베이어 설정">
-        <EquipmentNumberSetting id={headId} field="beltSpeed" label="연결 컨베이어 속도" unit="m/s" {...SPEED_LIMITS.beltSpeed} />
+        {lengthEditable && <ConveyorLengthSetting id={object.id} />}
+        <EquipmentNumberSetting id={headId} field="beltSpeed" label="속도" unit="m/s" {...SPEED_LIMITS.beltSpeed} />
         <EquipmentChoiceSetting
           id={headId}
           field="conveyorRole"
@@ -135,7 +139,6 @@ export default function ConveyorDetails({ object }: EquipmentDetailProps) {
           </>
         )}
         <EquipmentToggleSetting id={headId} field="stopper" label="스토퍼 (라인 끝 정지)" fallback />
-        {isRailInOutRole(settings[object.id]?.conveyorRole) && <ConveyorLengthSetting id={object.id} />}
         <EquipmentEnabledSetting id={headId} />
       </DetailSection>
     }>

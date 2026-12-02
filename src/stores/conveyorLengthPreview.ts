@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-type Preview = { id: string; length: number };
+type Preview = { id: string; length: number; x?: number; z?: number };
 type Listener = () => void;
 
 let current: Preview | null = null;
@@ -10,10 +10,10 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-/** Lightweight drag preview for the inspector length field. Does not touch the scene `objects` array. */
-export function setConveyorLengthPreview(id: string, length: number) {
-  if (current && current.id === id && current.length === length) return;
-  current = { id, length };
+/** Lightweight drag preview for the inspector length field and the minimap. Does not touch the scene `objects` array. */
+export function setConveyorLengthPreview(id: string, length: number, pose?: { x: number; z: number }) {
+  if (current && current.id === id && current.length === length && current.x === pose?.x && current.z === pose?.z) return;
+  current = { id, length, x: pose?.x, z: pose?.z };
   emit();
 }
 

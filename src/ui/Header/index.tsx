@@ -5,6 +5,7 @@ import SettingsMenu from "@/ui/Header/SettingsMenu";
 import Box from "@/components/Box";
 import ConnectionStatus from "@/ui/Header/ConnectionStatus";
 import ViewToggles from "@/ui/Header/ViewToggles";
+import WorldMenu from "@/ui/Header/WorldMenu";
 import AutoLayoutToggle from "@/ui/Header/AutoLayoutToggle";
 import WalkModeButton from "@/viewport/walk/WalkModeButton";
 import logo from "@/assets/images/logo_grapicar@2x.png";
@@ -44,6 +45,7 @@ export default function Header() {
         <ConnectionStatus />
         <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-white/10" />
         <AutoLayoutToggle />
+        <WorldMenu />
         <InspectorTabs />
         <ViewToggles />
         <WalkModeButton />

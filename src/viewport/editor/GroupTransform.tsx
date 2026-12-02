@@ -1,5 +1,5 @@
 import { TransformControls } from "@react-three/drei";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TransformControls as TransformControlsImpl } from "three-stdlib";
 import { Group } from "three";
 import { useShallow } from "zustand/react/shallow";
@@ -48,7 +48,19 @@ export default function GroupTransform() {
   useTransformControlsOverlay(gizmo);
   const rotateReadout = useRotateReadout();
   const start = useRef<ReturnType<typeof capture> | null>(null);
-  const shown = editing && key.includes("|") && tool !== "select" && !modal && !linking;
+  const wantsGizmo = editing && key.includes("|") && tool !== "select" && !modal && !linking;
+  // TransformControls is expensive to create. Mount it on the next frame so the
+  // group outline can paint in this frame instead of waiting on the gizmo commit.
+  const [gizmoReady, setGizmoReady] = useState(false);
+  useLayoutEffect(() => {
+    if (!wantsGizmo) {
+      setGizmoReady(false);
+      return;
+    }
+    const frame = requestAnimationFrame(() => setGizmoReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, [wantsGizmo]);
+  const shown = wantsGizmo && gizmoReady;
 
   useLayoutEffect(() => {
     const [x, z] = centre ? centre.split(",").map(Number) : [0, 0];

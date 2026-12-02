@@ -18,7 +18,6 @@ import {
   selectBloomEnabled,
   useViewportSettingsStore,
 } from "@/stores/useViewportSettingsStore";
-import { SCENE_ENVIRONMENT } from "@/viewport/environment/sceneEnvironmentConfig";
 import { syncComposerExposure } from "@/viewport/environment/applySceneEnvironment";
 import { SilhouetteOutlinePass } from "@/viewport/selection/SilhouetteOutlinePass";
 import { OVERLAY_LAYER } from "@/viewport/overlayLayer";
@@ -104,7 +103,7 @@ export default function PostProcessing({
   // AgX 노출은 후처리 패스 유니폼으로 따로 넣는다. gl.toneMappingExposure만으로는 반영되지 않는다.
   useFrame(({ gl }) => {
     if (!composer.current) return;
-    syncComposerExposure(gl, composer.current, SCENE_ENVIRONMENT.exposure);
+    syncComposerExposure(gl, composer.current, useViewportSettingsStore.getState().exposure);
   }, 0.55);
   // Before the composer renders (priority 1) in the same frame the default camera changed.
   useFrame((state) => {

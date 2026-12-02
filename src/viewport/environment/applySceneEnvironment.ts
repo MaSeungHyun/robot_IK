@@ -1,6 +1,7 @@
 import { Uniform, type Material, type Scene, type ShaderMaterial, type WebGLRenderer } from "three";
 import { isWebGPURenderer } from "@/viewport/renderer/createRenderer";
 import { SCENE_ENVIRONMENT } from "@/viewport/environment/sceneEnvironmentConfig";
+import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
 
 type EnvironmentRenderer = {
   toneMapping: number;
@@ -21,7 +22,7 @@ function isShaderMaterial(material: Material): material is ShaderMaterial {
  * WebGL 후처리는 렌더러 톤매핑을 NoToneMapping으로 고정하므로, AgX는 WebGPU에서만 렌더러에 켤다.
  */
 export function applyRendererEnvironment(gl: EnvironmentRenderer) {
-  gl.toneMappingExposure = SCENE_ENVIRONMENT.exposure;
+  gl.toneMappingExposure = useViewportSettingsStore.getState().exposure;
   if (gl.outputColorSpace !== SCENE_ENVIRONMENT.outputColorSpace) {
     gl.outputColorSpace = SCENE_ENVIRONMENT.outputColorSpace;
   }
@@ -32,7 +33,7 @@ export function applyRendererEnvironment(gl: EnvironmentRenderer) {
 
 /** 활성 프리셋의 HDR(IBL) 강도를 씬에 적용한다. */
 export function applyEnvironmentIntensity(scene: Scene, preset: "factory" | "default") {
-  scene.environmentIntensity = SCENE_ENVIRONMENT.environmentIntensity[preset];
+  scene.environmentIntensity = SCENE_ENVIRONMENT.environmentIntensity[preset] * useViewportSettingsStore.getState().hdrIntensity;
 }
 
 /**

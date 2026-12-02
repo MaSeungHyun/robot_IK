@@ -1,9 +1,10 @@
 import Hud from "@/ui/Hud/index";
 import Viewport from "@/viewport/index";
 import StartupOverlay from "@/ui/Hud/StartupOverlay";
-import CompanyLoginGate from "@/ui/Auth/CompanyLoginGate";
+import Login from "@/ui/Auth/Login";
 import ProjectBrowser from "@/ui/project/ProjectBrowser";
 import ProjectCreateHost from "@/ui/project/ProjectCreateHost";
+import LostAssetsDialog from "@/ui/Hud/asset/LostAssetsDialog";
 import { useProjectSession } from "@/hooks/useProjectSession";
 import { useProjectShortcuts } from "@/hooks/useProjectShortcuts";
 import { useNativeWindowTitle } from "@/hooks/useNativeWindowTitle";
@@ -26,9 +27,10 @@ function App() {
     >
       <Viewport />
       <Hud />
-      <CompanyLoginGate />
+      <Login />
       {available && companyId && browsing && !isElectron() && <ProjectBrowser />}
       {available && companyId && <ProjectCreateHost />}
+      <LostAssetsDialog />
       <StartupOverlay />
     </main>
   );

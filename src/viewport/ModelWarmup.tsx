@@ -26,7 +26,7 @@ import { warmOutlinePrograms } from "@/viewport/selection/SilhouetteOutlinePass"
 const TURNS: ConveyorTurn[] = ["straight", "left", "right"];
 /** 시작 워밍업이 idle 을 기다리는 최대 시간 (ms). 숨은 창에서 로딩 중이라 길게 기다릴 이유가 없다 */
 const STARTUP_IDLE_TIMEOUT_MS = 100;
-const GHOSTS: Exclude<GhostModelKind, "rail" | "transfer">[] = ["robot", "pallet", "amr", "scanner", "rack", "forklift"];
+const GHOSTS = ["robot", "pallet", "amr", "scanner", "rack", "forklift"] as const satisfies readonly GhostModelKind[];
 /**
  * Ghost previews built at warm-up are kept alive (never disposed) so their compiled shader
  * programs stay cached; placement ghosts created later reuse them and show on the first drag.

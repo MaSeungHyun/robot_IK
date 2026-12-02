@@ -1,4 +1,4 @@
-import { SEGMENTED_WIDTH_CLASS } from "@/components/SegmentedControl";
+import RangeField from "@/components/RangeField";
 import InfoTip from "@/components/InfoTip";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
 import { SettingsRow } from "@/ui/Hud/simulation/SettingsSection";
@@ -23,21 +23,17 @@ export default function SceneLightSelect() {
         />
       }
     >
-      <div className={`flex ${SEGMENTED_WIDTH_CLASS} shrink-0 items-center gap-2`}>
-        <span className="w-6 shrink-0 text-right text-[11px] tabular-nums text-text-secondary">
-          {intensity === 0 ? "끔" : intensity}
-        </span>
-        <input
-          type="range"
-          min={SCENE_LIGHT_MIN}
-          max={SCENE_LIGHT_MAX}
-          step={SCENE_LIGHT_STEP}
-          value={intensity}
-          onChange={(event) => setIntensity(Number(event.target.value))}
-          aria-label="장면 조명 강도"
-          className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-white/10 accent-brand-primary"
-        />
-      </div>
+      <RangeField
+        label="장면 조명 강도"
+        value={intensity}
+        min={SCENE_LIGHT_MIN}
+        max={SCENE_LIGHT_MAX}
+        step={SCENE_LIGHT_STEP}
+        hardMin={SCENE_LIGHT_MIN}
+        hardMax={SCENE_LIGHT_MAX}
+        onChange={setIntensity}
+        format={(v) => (v === 0 ? "끔" : String(v))}
+      />
     </SettingsRow>
   );
 }

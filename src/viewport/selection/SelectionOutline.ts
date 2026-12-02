@@ -11,6 +11,7 @@ import {
   type Vector2,
 } from "three";
 import type { SceneInstances } from "@/viewport/instancing/SceneInstances";
+import { editableGroups } from "@/viewport/editor/editableRegistry";
 import { outlineWarmupMaterials } from "@/viewport/selection/SilhouetteOutlinePass";
 
 import {
@@ -132,7 +133,7 @@ export class SelectionOutline {
     this.sceneRoot = top;
 
     for (const proxy of this.proxies.values()) proxy.visible = false;
-    for (const id of ids) instances.forEachSelected(id, this.add);
+    instances.forEachSelected(ids, this.add);
     // Full-scene find is periodic (late-loaded meshes). Visibility under the selected
     // roots is re-collected every frame so pool tiles that turn visible mid-drag join the mask.
     if (++this.directAge > this.directInterval) {
@@ -194,15 +195,25 @@ export class SelectionOutline {
       }
       if (this.direct.length) return;
     }
-    if (!this.sceneRoot) return;
     this.directAge = 0;
     this.selectedRoots = [];
+    const missing = new Set(wanted);
+    // Editor groups are already keyed by scene id — skip a full-graph walk when they cover the selection.
+    for (const id of ids) {
+      const root = editableGroups.get(id);
+      if (!root || !root.parent || !root.visible || root.userData.cargo) continue;
+      this.selectedRoots.push(root);
+      collect(root, id);
+      missing.delete(id);
+    }
+    if (!missing.size || !this.sceneRoot) return;
     const find = (node: Object3D) => {
-      if (node === this.root || node === this.maskScene) return;
+      if (!missing.size || node === this.root || node === this.maskScene) return;
       const id = node.userData.sceneId as string | undefined;
-      if (id && wanted.has(id) && !node.userData.cargo) {
+      if (id && missing.has(id) && !node.userData.cargo) {
         this.selectedRoots.push(node);
         collect(node, id);
+        missing.delete(id);
         return;
       }
       for (const child of node.children) find(child);

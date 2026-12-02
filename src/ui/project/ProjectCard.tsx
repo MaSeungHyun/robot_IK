@@ -27,7 +27,7 @@ export default function ProjectCard({ project, subtitle, selected, onSelect, onO
         )}
       >
         <div className="h-[104px] overflow-hidden rounded-[4px] bg-[#0f1114]">
-          <ProjectThumbnail src={project.thumbnail} alt="" />
+          <ProjectThumbnail src={project.thumbnail} projectPath={project.path} hasTurntable={project.hasTurntable} version={project.updatedAt} alt="" />
         </div>
         <div className="flex min-w-0 flex-col gap-1 px-1 pb-1">
           <span className="truncate text-sm font-semibold">{project.name}</span>

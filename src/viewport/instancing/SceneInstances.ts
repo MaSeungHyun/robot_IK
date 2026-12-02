@@ -51,15 +51,44 @@ export class SceneInstances {
   private inverse=new Matrix4();
   private matrix=new Matrix4();
   private dirty=true;
-  forEachSelected(id:string,visit:(mesh:Mesh)=>void){
+  private selectedIndex=new Map<string,Entry[]>();
+  private indexDirty=true;
+  /** Scene or cargo box id that owns this instanced source, walked from the owner. */
+  private ownerId(owner:Object3D){
+    for(let node:Object3D|null=owner;node;node=node.parent){
+      if(node.userData.cargo&&node.userData.boxId)return node.userData.boxId as string;
+      if(node.userData.sceneId)return node.userData.sceneId as string;
+    }
+    return null;
+  }
+  private ensureIndex(){
+    if(!this.indexDirty)return;
+    this.indexDirty=false;
+    this.selectedIndex.clear();
     for(const entry of this.sources.values()){
-      let selected=false,visible=true,identified=false;
-      for(let node:Object3D|null=entry.owner;node;node=node.parent){
-        if(!node.visible&&!this.sources.has(node)){visible=false;break;}
-        if(!identified&&node.userData.cargo){identified=true;selected=node.userData.boxId===id;}
-        if(!identified&&node.userData.sceneId){identified=true;selected=node.userData.sceneId===id;}
+      const id=this.ownerId(entry.owner);
+      if(!id)continue;
+      const list=this.selectedIndex.get(id);
+      if(list)list.push(entry);else this.selectedIndex.set(id,[entry]);
+    }
+  }
+  /**
+   * `ids`: one scene/box id, or every selected id. Looks up an owner index so a multi-select
+   * is O(selected meshes), not O(selected ids x every instanced mesh in the scene).
+   */
+  forEachSelected(ids:string|Iterable<string>,visit:(mesh:Mesh)=>void){
+    this.ensureIndex();
+    const list=typeof ids==="string"?[ids]:ids;
+    for(const id of list){
+      const entries=this.selectedIndex.get(id);
+      if(!entries)continue;
+      for(const entry of entries){
+        let visible=true;
+        for(let node:Object3D|null=entry.owner;node;node=node.parent){
+          if(!node.visible&&!this.sources.has(node)){visible=false;break;}
+        }
+        if(visible)visit(entry.node);
       }
-      if(selected&&visible)visit(entry.node);
     }
   }
   /** `staticShadow`: static baked-shadow model (no cast, no receive); remembered on the owner for LOD rebatching. */
@@ -93,7 +122,7 @@ export class SceneInstances {
       for(const child of node.children)visit(child);
     };
     visit(owner);
-    this.owners.set(owner,{entries,references:1,frame:{visible:true,skip:false,previous:new Matrix4(),seen:false,frozen:false},lowPoly:false,nested});this.dirty=true;
+    this.owners.set(owner,{entries,references:1,frame:{visible:true,skip:false,previous:new Matrix4(),seen:false,frozen:false},lowPoly:false,nested});this.dirty=true;this.indexDirty=true;
     return()=>this.unregister(owner);
   }
   private batchFor(node:Mesh,geometry:BufferGeometry,sector:string,staticShadow:boolean){
@@ -128,7 +157,7 @@ export class SceneInstances {
       this.sources.delete(entry.node);
       entry.batch.entries.delete(entry);entry.batch.dirty=true;
     }
-    this.owners.delete(owner);this.dirty=true;
+    this.owners.delete(owner);this.dirty=true;this.indexDirty=true;
     // Boxes still riding on this owner leave with it; ones already taken off (gripper, belt) stay registered.
     for(const child of registration.nested){
       if(deep||isDescendant(child,owner)){const r=this.owners.get(child);if(r)r.references=1;this.unregister(child,deep);}

@@ -18,12 +18,14 @@ import { planningScheduler } from "@/domain/robot/ik/planningScheduler";
 import { MOTION } from "@/constants/simulation";
 import { poseRobotHome } from "@/domain/robot/ik/joints";
 import { liveSuction } from "@/domain/recording/liveRecording";
+import { usePublishServerAssetBounds } from "@/domain/server/usePublishServerAssetBounds";
 
 
 type Props = ThreeElements["group"] & {
   robotId?: string;
   /** Arm GLB (default RobotArm.glb). */
   modelUrl?: string;
+  serverAsset?: { id: string; version: string } | null;
   running: boolean;
   jobs: RefObject<Transfer[]>;
   onProgress: (completed: number, status: string) => void;
@@ -36,6 +38,7 @@ type Props = ThreeElements["group"] & {
 export default function Robot({
   robotId,
   modelUrl,
+  serverAsset,
   jobs,
   running,
   onProgress,
@@ -49,6 +52,7 @@ export default function Robot({
   const { scene } = useGLTF(modelUrl ?? robot);
   // Used exactly as authored (no scaling).
   const model = useMemo(() => poseRobotHome(scene.clone(true)), [scene]);
+  usePublishServerAssetBounds(serverAsset, model);
   useInstanceModel(model);
 
   const controller = useRef<RobotController | null>(null);

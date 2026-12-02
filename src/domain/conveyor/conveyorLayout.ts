@@ -12,6 +12,21 @@ export const straightLength = (belt: BeltShape, role?: ConveyorRole) => {
   if (belt.conveyorLength && belt.conveyorLength > 0) return belt.conveyorLength;
   return isRailInOutRole(role) ? RAIL_IN_OUT_CONVEYOR.defaultLength : C.length;
 };
+
+/** 기본(모듈러 rail.glb) 컨베이어 길이 범위. 원본 벨트는 약 26 m 이라 입출고(최대 24 m)보다 여유를 둔다. */
+export const MODULAR_BELT_LENGTH = { lengthStep: 1, minLength: 2, maxLength: 48 } as const;
+
+export function conveyorLengthLimits(role?: ConveyorRole) {
+  return isRailInOutRole(role) ? RAIL_IN_OUT_CONVEYOR : MODULAR_BELT_LENGTH;
+}
+
+/** 1 m 단위로 잘라 역할별 최소~최대에 넣는다. */
+export function snapBeltLength(length: number, role?: ConveyorRole) {
+  const { lengthStep: step, minLength, maxLength } = conveyorLengthLimits(role);
+  const fallback = isRailInOutRole(role) ? RAIL_IN_OUT_CONVEYOR.defaultLength : C.length;
+  if (!Number.isFinite(length)) return fallback;
+  return Math.min(maxLength, Math.max(minLength, Math.round(length / step) * step));
+}
 export function beltLength(belt: BeltShape, role?: ConveyorRole) {
   if (belt.conveyorPath) return pathLength(belt.conveyorPath);
   return !belt.conveyorTurn || belt.conveyorTurn === "straight" ? straightLength(belt, role) : Math.PI * C.radius / 2;

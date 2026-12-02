@@ -197,7 +197,7 @@ export default function CreateProjectDialog({
                 onClick={onClose}
                 className="h-9 border-white/10 bg-bg-primary px-4 text-text-primary hover:border-offline hover:bg-bg-primary"
               >
-                Cancel
+                취소
               </Button>
               <Button
                 type="submit"
@@ -205,7 +205,7 @@ export default function CreateProjectDialog({
                 fill
                 className="h-9 min-w-24 px-4"
               >
-                {busy ? "준비 중…" : "Create"}
+                {busy ? "준비 중…" : "생성"}
               </Button>
             </div>
           </form>

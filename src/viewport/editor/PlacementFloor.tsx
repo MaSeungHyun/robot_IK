@@ -15,6 +15,8 @@ import { FACTORY_ROOM } from "@/constants/factoryRoom";
 import { isRailInOutRole, type EquipmentKind } from "@/types/layout";
 import { snapLine } from "@/domain/conveyor/conveyorSnap";
 import PlacementGhost from "@/viewport/editor/PlacementGhost";
+import GhostFallback from "@/viewport/editor/GhostFallback";
+import { placementGhostKey } from "@/viewport/editor/placementGhostUrl";
 import ModelErrorBoundary from "@/viewport/models/ModelErrorBoundary";
 import { isSelectionClick } from "@/viewport/selection/isSelectionClick";
 import { useLinkModeStore } from "@/stores/useLinkModeStore";
@@ -24,7 +26,7 @@ import { snapDoorToWall } from "@/domain/room/roomWalls";
 import { mountCarrierAt } from "@/domain/layout/palletMount";
 import { AMR_DECK } from "@/constants/cycle";
 import { robotMountAt } from "@/domain/layout/robotPedestals";
-import { RAIL_IN_OUT_LENGTH } from "@/constants/conveyorLayoutConfig";
+import { CONVEYOR_LAYOUT, RAIL_IN_OUT_LENGTH } from "@/constants/conveyorLayoutConfig";
 
 const KINDS: readonly EquipmentKind[] = [
   "robot",
@@ -65,6 +67,8 @@ type FloorDraw = {
 export default function PlacementFloor() {
   const { gl, camera } = useThree();
   const pending = useSceneStore((state) => state.pending);
+  const pendingPreset = useSceneStore((state) => state.pendingPreset);
+  const ghostKey = pending ? placementGhostKey(pending, pendingPreset) : null;
   const ghost = useRef<Group>(null);
   // Swallows the click that follows confirming a floor, so it stays selected.
   const suppressClick = useRef(false);
@@ -106,9 +110,13 @@ export default function PlacementFloor() {
         const width = (state.pending === "door" ? state.pendingPreset?.doorWidth : undefined) ?? DOOR_CONFIG.width;
         return { ...object, ...snapDoorToWall(object, width, state.objects) };
       }
-      // 입고/출고는 rail_in_out.glb 가변 길이 (기본 12 m): add() 와 같은 길이로 스냅·미리보기.
+      // 입고/출고는 rail_in_out.glb 가변 길이 (기본 12 m), 받은 기본 컨베이어는 rail.glb 길이: add() 와 같게.
       const role = state.pending === "conveyor" ? state.pendingPreset?.conveyorRole : undefined;
-      const sized = kind === "conveyor" && isRailInOutRole(role) ? { ...object, conveyorLength: RAIL_IN_OUT_LENGTH } : object;
+      const serverAsset = state.pending === "conveyor" ? state.pendingPreset?.serverAsset : undefined;
+      const length = kind === "conveyor"
+        ? (isRailInOutRole(role) ? RAIL_IN_OUT_LENGTH : serverAsset ? CONVEYOR_LAYOUT.length : undefined)
+        : undefined;
+      const sized = length ? { ...object, conveyorLength: length } : object;
       return kind === "conveyor" || kind === "scanner"
         ? snapLine(sized, state.objects)
         : object;
@@ -312,8 +320,8 @@ export default function PlacementFloor() {
       )}
       <group ref={ghost} visible={false}>
         {pending && (
-          <ModelErrorBoundary key={pending} label={`${pending} 고스트`}>
-            <Suspense fallback={null}>
+          <ModelErrorBoundary key={ghostKey} label={`${pending} 고스트`} fallback={<GhostFallback />}>
+            <Suspense fallback={<GhostFallback />}>
               <PlacementGhost kind={pending} />
             </Suspense>
           </ModelErrorBoundary>

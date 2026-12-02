@@ -1,8 +1,8 @@
-const { BrowserWindow } = require('electron')
+const { app, BrowserWindow } = require('electron')
 const path = require('node:path')
 
 /** 로그인 창 크기 (px) */
-const LOGIN_SIZE = { width: 520, height: 680 }
+const LOGIN_SIZE = { width: 880, height: 560 }
 
 /** 헤더 높이 (px). src/index.css --titlebar-height 와 같아야 한다 */
 const TITLE_BAR_HEIGHT = 32
@@ -57,6 +57,8 @@ function createLoginWindow() {
           height: TITLE_BAR_OVERLAY_HEIGHT,
         },
     webPreferences: {
+      // 배포 빌드에서는 개발자 도구를 열 수 없다 (main.cjs DEVTOOLS_ENABLED 와 같다)
+      devTools: !app.isPackaged,
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,

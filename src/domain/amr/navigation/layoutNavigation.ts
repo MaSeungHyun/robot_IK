@@ -1,15 +1,14 @@
 import { Vector3 } from "three";
-import type { FactoryLayout,EquipmentKind,EquipmentPose } from "@/types/layout";
+import type { ConveyorRole,EquipmentKind,EquipmentPose,EquipmentSettings,FactoryLayout,SceneEquipment } from "@/types/layout";
 import { SIMULATOR_CONFIG as C,AMR_TRAFFIC } from "@/constants/simulatorLayout";
 import { AMR_AXIS_PATH } from "@/constants/amr";
 import { findPathBetween } from "@/domain/amr/navigation/pathfinding";
 import type { Cell } from "@/domain/amr/navigation/pathfinding";
 import { STREAM_CONFIG } from "@/constants/simulation";
 import { CONVEYOR_LAYOUT as BELT } from "@/constants/conveyorLayoutConfig";
-import { RACK_CONFIG } from "@/constants/rack";
-import { SCAN_TUNNEL } from "@/domain/conveyor/scanTunnel";
 import { MODEL_FOOTPRINT as F } from "@/constants/footprints";
 import { isStraightBelt, straightLength, type BeltShape } from "@/domain/conveyor/conveyorLayout";
+import { equipmentFootprint } from "@/domain/layout/equipmentFootprint";
 import { pathBounds, pathDistance, pathPoints } from "@/domain/conveyor/conveyorPaths";
 /** Static equipment keep-out beyond the authored footprint (conveyors / scanners / robots / racks). */
 const EQUIP=AMR_TRAFFIC.equipMargin;
@@ -17,13 +16,18 @@ const equipPad=(kind:EquipmentKind)=>kind==="conveyor"||kind==="scanner"||kind==
 /** Belts whose obstacle is not the default straight rail.glb box (turns, spline paths, custom lengths). */
 const customBelt=(kind:EquipmentKind,pose:BeltShape)=>kind==="conveyor"&&(!isStraightBelt(pose)||!!pose.conveyorLength);
 
-export function footprint(kind:EquipmentKind):[number,number]{
-  return kind==="conveyor"?[BELT.width,BELT.length]:kind==="scanner"?[SCAN_TUNNEL.width,SCAN_TUNNEL.length]:kind==="pallet"?[STREAM_CONFIG.palletWidth,STREAM_CONFIG.palletDepth]:kind==="dock"?F.amr:kind==="rack"?RACK_CONFIG.footprint:kind==="amr"?F.amr:F.robot;
+export function footprint(kind:EquipmentKind,pose?:BeltShape,role?:ConveyorRole,settings?:EquipmentSettings):[number,number]{
+  return equipmentFootprint(kind,pose,settings,role);
+}
+
+/** Scene object as a nav obstacle, with the same footprint the minimap uses. */
+export function asNavigationObstacle(object:SceneEquipment,settings?:EquipmentSettings,extra?:Partial<NavigationObstacle>):NavigationObstacle{
+  return {kind:object.kind,pose:object,size:footprint(object.kind,object,settings?.conveyorRole,settings),...extra};
 }
 export function clearanceAt(x:number,z:number,kind:keyof FactoryLayout,layout:FactoryLayout){
   return clearancePose(x,z,kind,layout[kind]);
 }
-export function clearancePose(x:number,z:number,kind:EquipmentKind,pose:EquipmentPose&BeltShape){
+export function clearancePose(x:number,z:number,kind:EquipmentKind,pose:EquipmentPose&BeltShape,size?:[number,number]){
   const dx=x-pose.x,dz=z-pose.z,c=Math.cos(pose.yaw),s=Math.sin(pose.yaw),pad=equipPad(kind);
   if(kind==="conveyor"&&pose.conveyorPath){
     const lx=dx*c-dz*s,lz=dx*s+dz*c;
@@ -40,7 +44,7 @@ export function clearancePose(x:number,z:number,kind:EquipmentKind,pose:Equipmen
     const distance=angle>=0&&angle<=Math.PI/2?Math.min(endpointDistance,Math.abs(Math.hypot(BELT.radius-side*lx,lz+BELT.radius)-BELT.radius)):endpointDistance;
     return Math.max(0,distance-BELT.width/2-pad);
   }
-  const [width,depth]=footprint(kind);
+  const [width,depth]=size??footprint(kind,pose);
   const px=Math.max(0,Math.abs(dx*c-dz*s)-width/2-pad),pz=Math.max(0,Math.abs(dx*s+dz*c)-depth/2-pad);
   return Math.hypot(px,pz);
 }
@@ -62,9 +66,9 @@ export function validateLayout(layout:FactoryLayout):string[]{
   if(!errors.length&&(!layoutPath(layout,layout.amr,layout.pallet,false)||!layoutPath(layout,layout.pallet,layout.dock,true)))errors.push("AMR이 팔레트와 팔레트 적치장을 연결할 수 없습니다.");
   return errors;
 }
-export type NavigationObstacle={kind:EquipmentKind;pose:EquipmentPose;radius?:number;path?:readonly Vector3[];/** Never opened by withoutServicedDocks / drive-by dock reopen (palletSource stacks). */permanent?:boolean};
-function loadedOverlaps(x:number,z:number,yaw:number,kind:EquipmentKind,pose:EquipmentPose&BeltShape){
-  const [width,depth]=footprint(kind),[palletWidth,palletDepth]=footprint("pallet"),pad=equipPad(kind);
+export type NavigationObstacle={kind:EquipmentKind;pose:EquipmentPose;radius?:number;path?:readonly Vector3[];/** Floor size override (AS/RS racks, cranes, doors, role-specific vehicles). */size?:[number,number];/** Never opened by withoutServicedDocks / drive-by dock reopen (palletSource stacks). */permanent?:boolean};
+function loadedOverlaps(x:number,z:number,yaw:number,kind:EquipmentKind,pose:EquipmentPose&BeltShape,size?:[number,number]){
+  const [width,depth]=size??footprint(kind,pose),[palletWidth,palletDepth]=footprint("pallet"),pad=equipPad(kind);
   const ac=Math.cos(yaw),as=Math.sin(yaw),bc=Math.cos(pose.yaw),bs=Math.sin(pose.yaw);
   const axes=[[ac,-as],[as,ac],[bc,-bs],[bs,bc]];
   for(const [nx,nz] of axes){
@@ -115,9 +119,9 @@ function preparedClear(layout:FactoryLayout,loaded:boolean,extra:NavigationObsta
       const k=key(cx,cz);let list=buckets.get(k);if(!list){list=[];buckets.set(k,list);}list.push(entry);
     }
   };
-  const addPose=(kind:EquipmentKind,pose:EquipmentPose&BeltShape)=>{
+  const addPose=(kind:EquipmentKind,pose:EquipmentPose&BeltShape,size?:[number,number])=>{
     const turned=customBelt(kind,pose);
-    const [width,depth]=footprint(kind);
+    const [width,depth]=size??footprint(kind,pose);
     const bounds=kind==="conveyor"&&pose.conveyorPath?pathBounds(pose.conveyorPath):null;
     const half=bounds?Math.max(-bounds.minX,bounds.maxX,-bounds.minZ,bounds.maxZ)*Math.SQRT2+BELT.width:kind==="conveyor"&&pose.conveyorLength&&isStraightBelt(pose)?Math.hypot(width,straightLength(pose))/2:turned?2*BELT.radius+BELT.width:Math.hypot(width,depth)/2;
     const px=pose.x,pz=pose.z;
@@ -183,7 +187,7 @@ function preparedClear(layout:FactoryLayout,loaded:boolean,extra:NavigationObsta
     }else if(o.radius!==undefined){
       const ox=o.pose.x,oz=o.pose.z,r=o.radius;
       add(ox,ox,oz,oz,r+radius,(x,z)=>Math.max(0,Math.hypot(x-ox,z-oz)-r)<limit);
-    }else addPose(o.kind,o.pose);
+    }else addPose(o.kind,o.pose,o.size);
   }
   return (x,z)=>{
     const list=buckets.get(key(Math.floor(x/size),Math.floor(z/size)));
@@ -205,7 +209,7 @@ export function obstacleClearance(x:number,z:number,obstacle:NavigationObstacle)
     }
     return Math.max(0,distance-(obstacle.radius??0));
   }
-  return obstacle.radius!==undefined?Math.max(0,Math.hypot(x-obstacle.pose.x,z-obstacle.pose.z)-obstacle.radius):clearancePose(x,z,obstacle.kind,obstacle.pose);
+  return obstacle.radius!==undefined?Math.max(0,Math.hypot(x-obstacle.pose.x,z-obstacle.pose.z)-obstacle.radius):clearancePose(x,z,obstacle.kind,obstacle.pose,obstacle.size);
 }
 export function routeFailureReason(layout:FactoryLayout,start:{x:number;z:number},goal:{x:number;z:number},loaded:boolean,extra:NavigationObstacle[],stage:string){
   extra=withoutServicedDocks(extra,[start,goal],loaded?AMR_TRAFFIC.loadedRadius:AMR_TRAFFIC.emptyRadius);
@@ -247,7 +251,7 @@ export function layoutPath(layout:FactoryLayout,start:{x:number;z:number},goal:{
     for(const obstacle of obstacles){
       // Room walls never grow the region (a wall spans the room); they still block every sample through preparedClear.
       if(included.has(obstacle)||obstacle.kind==="floor")continue;
-      const [width,depth]=footprint(obstacle.kind),extent=(obstacle.radius??Math.hypot(width,depth)/2)+radius;
+      const [width,depth]=obstacle.size??footprint(obstacle.kind,obstacle.pose),extent=(obstacle.radius??Math.hypot(width,depth)/2)+radius;
       const {x,z}=obstacle.pose;
       if(x+extent<minX||x-extent>maxX||z+extent<minZ||z-extent>maxZ)continue;
       included.add(obstacle);expanded=true;

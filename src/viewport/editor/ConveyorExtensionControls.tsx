@@ -5,7 +5,8 @@ import { useOverlayHelper } from "@/viewport/useOverlayHelper";
 import { useShallow } from "zustand/react/shallow";
 import Button from "@/components/Button";
 import { useSceneStore } from "@/stores/useSceneStore";
-import { isRailInOutRole, type ConveyorTurn, type SceneEquipment } from "@/types/layout";
+import type { ConveyorTurn, SceneEquipment } from "@/types/layout";
+import { supportsConveyorLength } from "@/viewport/editor/ConveyorLengthHandles";
 import {
   beltConnections,
   beltLength,
@@ -20,7 +21,10 @@ import { CONVEYOR_LAYOUT, SCANNER_FLOW_YAW } from "@/constants/conveyorLayoutCon
 
 /** Direction buttons at a conveyor end or a scanner's tunnel exit: add a rail.glb (native length) there. */
 export default function ConveyorExtensionControls({ entity }: { entity: SceneEquipment }) {
-  const railInOut = useSceneStore((state) => isRailInOutRole(state.settings[entity.id]?.conveyorRole));
+  const hideExtend = useSceneStore((state) => {
+    const settings = state.settings[entity.id];
+    return supportsConveyorLength(entity, settings?.conveyorRole, Boolean(settings?.serverAsset));
+  });
   const scanner = entity.kind === "scanner";
   const length = beltLength(entity),
     turn = entity.conveyorTurn;
@@ -84,8 +88,8 @@ export default function ConveyorExtensionControls({ entity }: { entity: SceneEqu
   ];
   const overlay = useRef<Group>(null);
   useOverlayHelper(overlay);
-  // 입고/출고는 끝단 길이 핸들(ConveyorLengthHandles)을 쓰므로, 구간 추가 버튼이 겹치지 않게 숨긴다.
-  if (railInOut) return null;
+  // 길이 핸들을 쓰는 직선 벨트(입출고·받은 에셋)는 구간 추가 버튼이 겹치지 않게 숨긴다.
+  if (hideExtend) return null;
   return (
     <group>
       {selected && !connected && hover && extension && (

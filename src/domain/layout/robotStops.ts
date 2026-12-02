@@ -40,7 +40,7 @@ function beltSamples(o: SceneEquipment) {
   return points;
 }
 
-function prepare(obstacles: readonly SceneEquipment[], robot: SceneEquipment): Obstacle[] {
+function prepare(obstacles: readonly SceneEquipment[], robot: SceneEquipment, settings?: Record<string, EquipmentSettings>): Obstacle[] {
   const list = obstacles.map((o): Obstacle => {
     if (o.kind === "conveyor") {
       const points = beltSamples(o);
@@ -48,7 +48,8 @@ function prepare(obstacles: readonly SceneEquipment[], robot: SceneEquipment): O
       return { type: "belt", points, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), near: Math.min(...points.map((p) => Math.hypot(p.x - robot.x, p.z - robot.z))) };
     }
     if (o === robot) return { type: "robot", x: o.x, z: o.z, near: 0 };
-    const [w, l] = footprint(o.kind);
+    const cfg = settings?.[o.id];
+    const [w, l] = footprint(o.kind, o, cfg?.conveyorRole, cfg);
     return { type: "box", x: o.x, z: o.z, c: Math.cos(o.yaw), s: Math.sin(o.yaw), hw: w / 2, hl: l / 2, near: Math.hypot(o.x - robot.x, o.z - robot.z) };
   });
   // Nearest first so the cut-off below triggers early (min is order independent).
@@ -83,13 +84,13 @@ const poseCache = new WeakMap<readonly SceneEquipment[], Map<string, { x: number
  * robot as close as the route planner lets a loaded AMR stop (pallet centre inside the pick reach), the AMR body (plus clearance) is free of other equipment, and
  * the AMR stands side-on to the robot (heading tangent to the ring). Null when no free pose fits.
  */
-export function robotStopPose(robot: SceneEquipment, reach: number, objects: readonly SceneEquipment[]) {
+export function robotStopPose(robot: SceneEquipment, reach: number, objects: readonly SceneEquipment[], settings?: Record<string, EquipmentSettings>) {
   const key = `${robot.id}|${robot.x}|${robot.z}|${robot.yaw}|${reach}`;
   let cache = poseCache.get(objects);
   if (!cache) poseCache.set(objects, (cache = new Map()));
   if (cache.has(key)) return cache.get(key) ?? null;
   const raw = obstacles(objects);
-  const prepared = prepare(raw, robot);
+  const prepared = prepare(raw, robot, settings);
   // Pallet centre must stay inside the pick reach; the closest free ring keeps the most boxes in reach.
   const far = reach - ROBOT_PICKING.pickReachMargin;
   const others = raw.filter((o) => o !== robot);
@@ -131,7 +132,7 @@ export function withRobotStops(objects: SceneEquipment[], getSettings: () => Rec
     if (robot.kind !== "robot" || !isDepalletizer(base[robot.id])) continue;
     const reach = base[robot.id]?.reach ?? 2.5;
     if (docks.some((d) => Math.hypot(d.x - robot.x, d.z - robot.z) <= reach + 1.5)) continue;
-    const pose = robotStopPose(robot, reach, objects);
+    const pose = robotStopPose(robot, reach, objects, base);
     if (pose) extra.push({ id: `${ROBOT_STOP_PREFIX}${robot.id}`, kind: "dock", name: `${robot.name} 정차 위치`, ...pose });
   }
   if (!extra.length) return { objects, getSettings };

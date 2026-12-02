@@ -7,17 +7,20 @@ import { railInOutUrl } from "@/models/Conveyor/glbConveyors";
 import { buildInOutConveyor } from "@/models/Conveyor/inOutConveyorModel";
 import { RAIL_IN_OUT_CONVEYOR } from "@/constants/railInOutConveyor";
 import { translucentClone } from "@/lib/three/translucentClone";
+import { serverAssetModelUrl } from "@/domain/server/serverAssetUrl";
 import { useSceneStore } from "@/stores/useSceneStore";
 
 export default function ConveyorGhost({ turn = "straight" }: { turn?: ConveyorTurn }) {
   const role = useSceneStore((state) => state.pending === "conveyor" ? state.pendingPreset?.conveyorRole : undefined);
-  if (turn === "straight" && isRailInOutRole(role) && railInOutUrl) return <RailInOutGhost url={railInOutUrl} />;
-  return <RailGhost turn={turn} />;
+  const downloaded = useSceneStore((state) => state.pending === "conveyor" ? serverAssetModelUrl(state.pendingPreset?.serverAsset) : undefined);
+  const inOutUrl = downloaded ?? railInOutUrl;
+  if (turn === "straight" && isRailInOutRole(role) && inOutUrl) return <RailInOutGhost url={inOutUrl} />;
+  return <RailGhost turn={turn} url={downloaded ?? MODEL.rail} />;
 }
 
-function RailGhost({ turn }: { turn: ConveyorTurn }) {
-  const { scene: rail } = useGLTF(MODEL.rail);
-  const ghost = useMemo(() => buildConveyorGhost(turn, rail), [turn, rail]);
+function RailGhost({ turn, url }: { turn: ConveyorTurn; url: string }) {
+  const { scene: rail } = useGLTF(url);
+  const ghost = useMemo(() => buildConveyorGhost(turn, rail, url), [turn, rail, url]);
   useEffect(() => ghost.dispose, [ghost]);
   return <primitive object={ghost.model} dispose={null} />;
 }

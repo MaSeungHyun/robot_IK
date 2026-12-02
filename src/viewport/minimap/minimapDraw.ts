@@ -1,5 +1,24 @@
 import { footprint } from "@/domain/amr/navigation/layoutNavigation";
-import type { SceneEquipment } from "@/types/layout";
+import { getConveyorLengthPreview } from "@/stores/conveyorLengthPreview";
+import type { EquipmentSettings, SceneEquipment } from "@/types/layout";
+
+type SettingsMap = Record<string, EquipmentSettings | undefined>;
+
+/** Current footprint: per-kind model size, instance settings, conveyorLength, and drag preview. */
+function equipmentFootprint(o: SceneEquipment, settings?: EquipmentSettings): [number, number] {
+  const preview = getConveyorLengthPreview();
+  const pose = o.kind === "conveyor" && preview?.id === o.id ? { ...o, conveyorLength: preview.length } : o;
+  return footprint(o.kind, pose, settings?.conveyorRole, settings);
+}
+
+/** Centre during a length-handle drag (the opposite end stays fixed, so x/z move with length). */
+function equipmentCenter(o: SceneEquipment): { x: number; z: number } {
+  const preview = getConveyorLengthPreview();
+  if (o.kind === "conveyor" && preview?.id === o.id && preview.x != null && preview.z != null) {
+    return { x: preview.x, z: preview.z };
+  }
+  return o;
+}
 
 /** 배치 가장자리에 남기는 여백(m). */
 const MARGIN = 2;
@@ -55,7 +74,7 @@ export function minimapColors(): MinimapColors & { camera: string } {
   };
 }
 
-export function layoutBounds(objects: SceneEquipment[]): Bounds {
+export function layoutBounds(objects: SceneEquipment[], settings?: SettingsMap): Bounds {
   const b = {
     minX: Infinity,
     maxX: -Infinity,
@@ -66,12 +85,13 @@ export function layoutBounds(objects: SceneEquipment[]): Bounds {
     const [w, d] =
       o.kind === "floor" && o.floor
         ? [o.floor.width, o.floor.depth]
-        : footprint(o.kind);
+        : equipmentFootprint(o, settings?.[o.id]);
+    const { x, z } = equipmentCenter(o);
     const r = Math.hypot(w, d) / 2;
-    b.minX = Math.min(b.minX, o.x - r);
-    b.maxX = Math.max(b.maxX, o.x + r);
-    b.minZ = Math.min(b.minZ, o.z - r);
-    b.maxZ = Math.max(b.maxZ, o.z + r);
+    b.minX = Math.min(b.minX, x - r);
+    b.maxX = Math.max(b.maxX, x + r);
+    b.minZ = Math.min(b.minZ, z - r);
+    b.maxZ = Math.max(b.maxZ, z + r);
   }
   if (!Number.isFinite(b.minX))
     return { minX: -10, maxX: 10, minZ: -10, maxZ: 10 };
@@ -89,8 +109,9 @@ export function computeView(
   W: number,
   H: number,
   pad: number,
+  settings?: SettingsMap,
 ): MinimapView {
-  const b = layoutBounds(objects);
+  const b = layoutBounds(objects, settings);
   const scale = Math.min(
     (W - pad * 2) / (b.maxX - b.minX),
     (H - pad * 2) / (b.maxZ - b.minZ),
@@ -107,6 +128,7 @@ type DrawOptions = {
   doorWidthOf: (id: string) => number;
   /** 재생 중인 AMR 의 실시간 위치. 없으면 장면에 저장된 위치로 그린다. */
   live?: ReadonlyMap<string, { position: { x: number; z: number } }>;
+  settings?: SettingsMap;
 };
 
 /**
@@ -117,7 +139,7 @@ export function drawLayout(
   context: CanvasRenderingContext2D,
   objects: SceneEquipment[],
   { scale, ox, oz }: MinimapView,
-  { colors, doorWidthOf, live }: DrawOptions,
+  { colors, doorWidthOf, live, settings }: DrawOptions,
 ): Set<string> {
   const rect = (
     x: number,
@@ -189,10 +211,11 @@ export function drawLayout(
       context.fill();
       continue;
     }
-    const [w, d] = footprint(o.kind);
+    const [w, d] = equipmentFootprint(o, settings?.[o.id]);
+    const { x, z } = equipmentCenter(o);
     rect(
-      o.x,
-      o.z,
+      x,
+      z,
       o.yaw,
       w,
       d,

@@ -11,3 +11,22 @@ export const PROJECT_THUMBNAIL = {
   /** 읽을 때 상한(electron readThumbnail)과 같은 512KB. */
   maxBytes: 512 * 1024,
 } as const;
+
+/** 저장할 때 장면 둘레를 돌며 찍는 호버용 턴테이블 이미지. 가로로 이어 붙인 한 장(스프라이트)으로 저장한다. */
+export const PROJECT_TURNTABLE = {
+  /** 한 바퀴를 찍는 장수. 360 / frames 도 간격 (8장 = 45°) */
+  frames: 8,
+  /** 한 장의 크기. 카드(16:9)에 맞춘다. */
+  width: 320,
+  height: 180,
+  /** 카메라 높이각(도). 위에서 내려다본다. */
+  elevation: 35,
+  /** 첫 장의 방위각(도) */
+  startAzimuth: 45,
+  fov: 35,
+  /** 장면 경계 바깥 여유(m) */
+  margin: 3,
+  quality: 0.8,
+  /** 스프라이트 파일 상한. electron/projects.cjs 와 같은 1MB. */
+  maxBytes: 1024 * 1024,
+} as const;

@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import { onAppWindowCloseRequested, readPendingProjectPath } from "@/lib/appWindow";
 import { isElectronEditorWindow } from "@/lib/isElectron";
+import { useAssetPrepareStore } from "@/stores/useAssetPrepareStore";
 import { useCompanyStore } from "@/stores/useCompanyStore";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useSceneStore } from "@/stores/useSceneStore";
+import { useViewportSettingsStore, WORLD_KEYS } from "@/stores/useViewportSettingsStore";
 
 /** 편집기 창이 시작 시 받은 프로젝트를 이미 열었는지 */
 let pendingProjectOpened = false;
@@ -24,7 +26,12 @@ export function useProjectSession() {
       if (isElectronEditorWindow() && !pendingProjectOpened) {
         pendingProjectOpened = true;
         const pending = readPendingProjectPath();
-        if (pending) await useProjectStore.getState().openProject(pending, { inPlace: true });
+        try {
+          if (pending) await useProjectStore.getState().openProject(pending, { inPlace: true });
+        } finally {
+          // 서버 에셋 준비 중에는 스플래시가 편집기를 띄우지 않는다. 어떤 결과든 여기서 풀어 준다
+          useAssetPrepareStore.getState().finish();
+        }
       }
       await bootstrap();
     })();
@@ -43,9 +50,15 @@ export function useProjectSession() {
       if (useProjectStore.getState().browsing) return;
       useProjectStore.getState().setDirty(true);
     });
+    // 월드 설정(조명·HDR·배경)도 프로젝트에 저장되므로 바뀌면 저장 필요로 표시한다.
+    const unsubWorld = useViewportSettingsStore.subscribe((state, prev) => {
+      if (!armed || useProjectStore.getState().browsing) return;
+      if (WORLD_KEYS.some((key) => state[key] !== prev[key])) useProjectStore.getState().setDirty(true);
+    });
     return () => {
       window.clearTimeout(timer);
       unsub();
+      unsubWorld();
     };
   }, [currentPath, browsing]);
 

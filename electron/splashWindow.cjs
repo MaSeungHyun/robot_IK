@@ -1,4 +1,4 @@
-const { BrowserWindow } = require('electron')
+const { app, BrowserWindow } = require('electron')
 const path = require('node:path')
 
 /** 스플래시 창 크기 (px, 16:9) */
@@ -19,6 +19,8 @@ function createSplashWindow(loadRenderer, lockNavigation) {
     backgroundColor: '#0a0b0d',
     autoHideMenuBar: true,
     webPreferences: {
+      // 배포 빌드에서는 개발자 도구를 열 수 없다 (main.cjs DEVTOOLS_ENABLED 와 같다)
+      devTools: !app.isPackaged,
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,

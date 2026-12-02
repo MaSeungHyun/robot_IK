@@ -1,8 +1,19 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+import { markSkipAutoLoginOnce } from "@/lib/autoLogin";
 import { isCompanyId, type CompanyId } from "@/types/company";
 import type { ProjectIpcResult, ProjectOpenResult, ProjectSummary } from "@/types/project";
 import type { SceneTemplate } from "@/types/sceneTemplate";
+import type {
+  CachedServerAsset,
+  ServerAsset,
+  ServerAssetCacheStatus,
+  ServerAssetPrepareProgress,
+  ServerAssetPrepareResult,
+  ServerAssetDownloadProgress,
+  ServerIpcResult,
+  ServerSession,
+} from "@/types/server";
 
 /** 타이틀바 배경(--titlebar-bg)과 같은 기본 색 */
 const TITLE_BAR_COLOR = "#121417";
@@ -71,7 +82,8 @@ interface ElectronAppApi {
     list: () => Promise<ProjectIpcResult<{ projects: ProjectSummary[]; recents: ProjectSummary[]; root: string; projectsDir?: string }>>;
     create: (payload: { name: string; companyId?: CompanyId; template?: SceneTemplate | null; directory?: string }) => Promise<ProjectIpcResult<ProjectOpenResult>>;
     open: (projectPath: string) => Promise<ProjectIpcResult<ProjectOpenResult>>;
-    save: (payload: { path: string; scene: SceneTemplate; thumbnail?: Uint8Array | null }) => Promise<ProjectIpcResult<ProjectSummary>>;
+    save: (payload: { path: string; scene: SceneTemplate; thumbnail?: Uint8Array | null; turntable?: Uint8Array | null }) => Promise<ProjectIpcResult<ProjectSummary>>;
+    readTurntable: (projectPath: string) => Promise<ProjectIpcResult<string | null>>;
     reveal: (projectPath: string) => Promise<ProjectIpcResult<{ revealed: boolean }>>;
     delete: (projectPath: string) => Promise<ProjectIpcResult<{ path: string }>>;
     rename: (payload: { path: string; name: string }) => Promise<ProjectIpcResult<ProjectSummary>>;
@@ -81,6 +93,24 @@ interface ElectronAppApi {
     revealRoot: () => Promise<ProjectIpcResult<{ revealed: boolean; path: string }>>;
   };
   onMenuSave?: (callback: () => void) => () => void;
+  /** Factory Simulator Server (electron/serverClient.cjs). 토큰은 메인 프로세스에만 있다 */
+  server?: {
+    /** 편집기 창의 프로젝트 범위 토큰 (simulator-asset://project/<scope>/...). 편집기 창이 아니면 null */
+    assetScope?: string | null;
+    login: (payload: { username: string; password: string }) => Promise<ServerIpcResult<ServerSession>>;
+    ping: () => Promise<ServerIpcResult<boolean>>;
+    logout: () => Promise<ServerIpcResult<null>>;
+    session: () => Promise<ServerIpcResult<ServerSession | null>>;
+    assetsList: () => Promise<ServerIpcResult<{ companyId: string; items: ServerAsset[] }>>;
+    assetThumbnail: (payload: { id: string; version: string; thumbnailRev?: string | null }) => Promise<ServerIpcResult<string | null>>;
+    assetDownload: (payload: { id: string }) => Promise<ServerIpcResult<CachedServerAsset>>;
+    assetCacheStatus: () => Promise<ServerIpcResult<ServerAssetCacheStatus>>;
+    assetDelete: (payload: { id: string; version: string }) => Promise<ServerIpcResult<ServerAssetCacheStatus>>;
+    onDownloadProgress: (callback: (progress: ServerAssetDownloadProgress) => void) => () => void;
+    /** 프로젝트를 열 때(스플래시) 이 프로젝트가 쓰는 에셋을 확인하고 없거나 바뀐 것을 받는다 */
+    assetsPrepare: (payload: { refs: { id: string; version: string }[] }) => Promise<ServerIpcResult<ServerAssetPrepareResult>>;
+    onPrepareProgress: (callback: (progress: ServerAssetPrepareProgress) => void) => () => void;
+  };
 }
 
 declare global {
@@ -156,9 +186,16 @@ export function syncTitleBarOverlay() {
   const api = window.electronApp?.setTitleBarOverlay;
   if (!api) return;
 
-  const styles = getComputedStyle(document.documentElement);
-  const color = cssColorToHex(styles.getPropertyValue("--titlebar-bg") || TITLE_BAR_COLOR, TITLE_BAR_COLOR);
-  const symbolColor = cssColorToHex(styles.getPropertyValue("--titlebar-fg") || TITLE_BAR_SYMBOL_COLOR, TITLE_BAR_SYMBOL_COLOR);
+  const header = document.querySelector(".electron-editor-header, .electron-window-header");
+  const styles = getComputedStyle(header ?? document.documentElement);
+  const color = cssColorToHex(
+    (header ? styles.backgroundColor : styles.getPropertyValue("--titlebar-bg")) || TITLE_BAR_COLOR,
+    TITLE_BAR_COLOR,
+  );
+  const symbolColor = cssColorToHex(
+    (header ? styles.color : styles.getPropertyValue("--titlebar-fg")) || TITLE_BAR_SYMBOL_COLOR,
+    TITLE_BAR_SYMBOL_COLOR,
+  );
 
   void api({ color, symbolColor }).catch((error: unknown) => {
     console.error("Failed to sync the title bar overlay:", error);
@@ -188,6 +225,11 @@ export function reportSplashProgress(percent: number, done = false, status?: str
 /** 일렉트론 맥 앱인지. 타이틀바 신호등 여백을 나눌 때 쓴다 */
 export function isMacAppWindow() {
   return window.electronApp?.platform === "darwin";
+}
+
+/** 일렉트론 윈도우 앱인지. 네이티브 캡션 버튼 여백을 나눌 때 쓴다 */
+export function isWindowsAppWindow() {
+  return window.electronApp?.platform === "win32";
 }
 
 /** 시뮬레이션이 재생 중이면 OS 절전을 막는다. 웹이거나 preload가 없으면 아무 것도 하지 않는다. */
@@ -232,6 +274,7 @@ export function switchCompanyWindow() {
   const api = window.electronApp?.switchCompany;
   if (!api) return false;
 
+  markSkipAutoLoginOnce();
   void api().catch((error: unknown) => {
     console.error("Failed to switch the company window:", error);
   });

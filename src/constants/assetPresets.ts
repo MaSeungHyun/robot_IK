@@ -128,50 +128,80 @@ export type AssetRailGroup = {
   entries: AssetRailEntry[];
 };
 
-function presetsOf(kind: EquipmentKind): AssetPreset[] {
-  return ASSET_PRESETS.find((group) => group.kind === kind)?.presets ?? [];
+/**
+ * One card per distinct model. Presets that share a mesh and differ only by role (입고/출고 conveyor, AMR/셔틀,
+ * forklift tasks, rack grades, pallet grades, door open/closed, robot pick filters) collapse into one card that
+ * places the representative preset; the role is then chosen in the object inspector (EquipmentChoiceSetting).
+ * ASSET_PRESETS keeps every preset so company filters and templates are unchanged.
+ */
+function card(kind: EquipmentKind, id: string, label: string): AssetPreset[] {
+  const preset = ASSET_PRESETS.find((group) => group.kind === kind)?.presets.find((item) => item.id === id);
+  // Representative card: no role accent; the label names the model, not the role.
+  return preset ? [{ ...preset, label, section: undefined, tone: undefined }] : [];
 }
 
-function pickPresets(kind: EquipmentKind, ids: string[]): AssetPreset[] {
-  const all = presetsOf(kind);
-  return ids.flatMap((id) => {
-    const preset = all.find((item) => item.id === id);
-    return preset ? [preset] : [];
-  });
-}
-
-/** Rail buttons (order = rail order, after Templates). UI grouping only; placement still uses each preset's EquipmentKind. */
+/** Asset sections (order = panel order). UI grouping only; placement still uses each preset's EquipmentKind. */
 export const ASSET_RAIL_GROUPS: AssetRailGroup[] = [
   {
     id: "machine",
     label: "Machine",
     icon: "RobotArm",
     entries: [
-      { kind: "robot", presets: presetsOf("robot") },
-      { kind: "scanner", presets: presetsOf("scanner") },
-      { kind: "crane", presets: presetsOf("crane") },
+      { kind: "robot", presets: [...card("robot", "all", "로봇암"), ...card("robot", "demo", "데모 로봇암")] },
+      { kind: "scanner", presets: card("scanner", "default", "스캐너") },
+      { kind: "crane", presets: card("crane", "default", "스태커 크레인") },
     ],
   },
   {
     id: "conveyor",
     label: "Conveyor",
     icon: "TrainTrack",
-    entries: [{ kind: "conveyor", presets: presetsOf("conveyor") }],
+    entries: [
+      {
+        kind: "conveyor",
+        presets: [
+          ...card("conveyor", "default", "컨베이어"),
+          // rail_in_out.glb: 입고/출고는 같은 모델. 배치 후 인스펙터 '용도'에서 고른다
+          ...card("conveyor", "inbound", "입출고 컨베이어"),
+          ...card("conveyor", "condition", "컨디션 레일"),
+        ],
+      },
+    ],
   },
   {
     id: "vehicle",
     label: "Vehicle",
     icon: "Truck",
-    entries: [{ kind: "amr", presets: presetsOf("amr") }],
+    entries: [
+      {
+        kind: "amr",
+        presets: [
+          // AMR.glb: 팔레트/셔틀/출하 AMR 은 인스펙터 '역할'에서
+          ...card("amr", "default", "AMR"),
+          ...card("amr", "agv", "AGV"),
+          // Forklift.glb: 작업(이동식 랙 적재·팔레트 교체·반입출고·하역)은 '지게차 설정'에서
+          ...card("amr", "forklift", "Forklift"),
+        ],
+      },
+    ],
   },
   {
     id: "rack",
     label: "Rack",
     icon: "ShelvingUnit",
     entries: [
-      { kind: "rack", presets: pickPresets("rack", ["mobile", "asrs", "any", "normal", "defect"]) },
-      { kind: "pallet", presets: presetsOf("pallet") },
-      { kind: "dock", presets: presetsOf("dock") },
+      {
+        kind: "rack",
+        presets: [
+          // Rack.glb: 전체/정상품/불량품 전용은 '수신 용도'에서
+          ...card("rack", "any", "고정 랙"),
+          ...card("rack", "mobile", "Moving Rack"),
+          ...card("rack", "asrs", "AS/RS 랙"),
+        ],
+      },
+      // pallet.glb: 정상품/불량품 적재는 팔레트 설정에서
+      { kind: "pallet", presets: card("pallet", "normal", "팔레트 적재 위치") },
+      { kind: "dock", presets: card("dock", "palletSource", "빈 팔레트 적치장") },
     ],
   },
   {
@@ -179,12 +209,33 @@ export const ASSET_RAIL_GROUPS: AssetRailGroup[] = [
     label: "Wall/Door",
     icon: "BrickWall",
     entries: [
-      { kind: "floor", presets: presetsOf("floor") },
-      { kind: "door", presets: presetsOf("door") },
+      { kind: "floor", presets: card("floor", "default", "바닥/벽") },
+      // door.glb: 열림/닫힘은 문 설정에서
+      { kind: "door", presets: card("door", "closed", "롤러 셔터 문") },
     ],
   },
 ];
 
+export const ASSET_RAIL_GROUP_IDS: readonly AssetRailGroupId[] = ASSET_RAIL_GROUPS.map((group) => group.id);
+
+export function isAssetRailGroupId(value: unknown): value is AssetRailGroupId {
+  return typeof value === "string" && (ASSET_RAIL_GROUP_IDS as readonly string[]).includes(value);
+}
+
+/**
+ * Built-in preset by the kind it places and its id (server assets name one by kind + preset).
+ * A preset with a `kind` override (컨디션 rail under 컨베이어) is found by its override kind.
+ */
+export function findPlacementPreset(kind: string, presetId: string | null | undefined): { kind: EquipmentKind; preset: AssetPreset } | null {
+  for (const group of ASSET_PRESETS) {
+    for (const preset of group.presets) {
+      const placeKind = preset.kind ?? group.kind;
+      if (placeKind !== kind) continue;
+      if (presetId ? preset.id === presetId : true) return { kind: placeKind, preset };
+    }
+  }
+  return null;
+}
 /** Rail group that shows this kind (pending highlight, shortcuts). `rail` is a conveyor preset override. */
 export function railGroupIdForKind(kind: EquipmentKind): AssetRailGroupId | null {
   if (kind === "rail") return "conveyor";

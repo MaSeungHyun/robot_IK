@@ -11,6 +11,9 @@ import { Door } from "@/models/Door";
 import { Pallet } from "@/models/Pallet";
 import { RobotPedestal, RobotPreview } from "@/models/Robot";
 import { demoRobotArmUrl } from "@/constants/modelAssets";
+import { Edges } from "@react-three/drei";
+import { useServerAssetModelUrl, useServerAssetUnavailable } from "@/domain/server/serverAssetUrl";
+import { footprint } from "@/domain/amr/navigation/layoutNavigation";
 import { pedestalYawOffset } from "@/domain/layout/robotPedestals";
 import { FloorRoom } from "@/models/Room";
 import type { SceneEquipment } from "@/types/layout";
@@ -18,7 +21,30 @@ import { useLinkModeStore } from "@/stores/useLinkModeStore";
 import ConveyorExtensionControls from "@/viewport/editor/ConveyorExtensionControls";
 import ConveyorLengthHandles from "@/viewport/editor/ConveyorLengthHandles";
 
+/**
+ * 서버 에셋을 쓰는 설비인데 이 프로젝트에서 그 에셋을 쓸 수 없으면(유실·키 없음) 기본 모델로 바꿔 그리지 않고
+ * 같은 자리에 자리 표시 상자만 둔다. 에셋을 받으면 그 자리에 모델이 다시 나타난다.
+ */
 export default function EquipmentModel({ object }: { object: SceneEquipment }) {
+  const unavailable = useServerAssetUnavailable(useSceneStore((state) => state.settings[object.id]?.serverAsset));
+  return unavailable ? <MissingAssetPlaceholder object={object} /> : <EquipmentModelBody object={object} />;
+}
+
+const PLACEHOLDER_HEIGHT = 1.4;
+
+function MissingAssetPlaceholder({ object }: { object: SceneEquipment }) {
+  const settings = useSceneStore((state) => state.settings[object.id]);
+  const [width, depth] = footprint(object.kind, object, settings?.conveyorRole, settings);
+  return (
+    <mesh position={[0, PLACEHOLDER_HEIGHT / 2, 0]}>
+      <boxGeometry args={[width, PLACEHOLDER_HEIGHT, depth]} />
+      <meshBasicMaterial color="#ffb020" transparent opacity={0.12} depthWrite={false} />
+      <Edges color="#ffb020" />
+    </mesh>
+  );
+}
+
+function EquipmentModelBody({ object }: { object: SceneEquipment }) {
   switch (object.kind) {
     case "robot":
       return <><EditorRobotPreview id={object.id} /><EditorRobotPedestal id={object.id} /></>;
@@ -72,7 +98,10 @@ export default function EquipmentModel({ object }: { object: SceneEquipment }) {
 
 function EditorRobotPreview({ id }: { id: string }) {
   const demo = useSceneStore((state) => state.settings[id]?.robotModel === "demo");
-  return <RobotPreview modelUrl={demo ? demoRobotArmUrl : undefined} />;
+  // 이 프로젝트에 받은 서버 로봇암이면 그 GLB 를 쓰고, 아직 안 받았으면 기본 모델로 보인다
+  const serverAsset = useSceneStore((state) => state.settings[id]?.serverAsset);
+  const downloaded = useServerAssetModelUrl(serverAsset);
+  return <RobotPreview modelUrl={downloaded ?? (demo ? demoRobotArmUrl : undefined)} serverAsset={downloaded ? serverAsset : undefined} />;
 }
 
 /** Floors, walls and roof are not link targets: they ignore pointer rays while link mode is on. */

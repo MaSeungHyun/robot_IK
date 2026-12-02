@@ -13,8 +13,13 @@ type RecentProjectsProps = {
   onOpen: (project: ProjectSummary) => void;
 };
 
-/** 최근에 연 프로젝트 카드 한 줄. 창 높이가 680px 이하면 숨긴다. */
-export default function RecentProjects({ projects, selectedPath, onSelect, onOpen }: RecentProjectsProps) {
+/** 최근 작업한 프로젝트 카드 한 줄. 창 높이가 680px 이하면 숨긴다. */
+export default function RecentProjects({
+  projects,
+  selectedPath,
+  onSelect,
+  onOpen,
+}: RecentProjectsProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(1);
 
@@ -30,7 +35,10 @@ export default function RecentProjects({ projects, selectedPath, onSelect, onOpe
     if (!el) return;
 
     const update = () => {
-      const cols = Math.max(1, Math.floor((el.clientWidth + CARD_GAP) / (CARD_MIN + CARD_GAP)));
+      const cols = Math.max(
+        1,
+        Math.floor((el.clientWidth + CARD_GAP) / (CARD_MIN + CARD_GAP)),
+      );
       setLimit(cols);
     };
 
@@ -41,15 +49,24 @@ export default function RecentProjects({ projects, selectedPath, onSelect, onOpe
   }, [items.length]);
 
   return (
-    <section className="flex flex-col gap-2.5 [@media(max-height:680px)]:hidden" aria-label="최근 연 프로젝트">
-      <h2 className="text-[13px] font-semibold text-text-secondary">최근 연 프로젝트</h2>
+    <section
+      className="flex flex-col gap-2.5 [@media(max-height:680px)]:hidden"
+      aria-label="최근 작업한 프로젝트"
+    >
+      <h2 className="text-lg font-semibold text-text-primary">
+        최근 작업한 프로젝트
+      </h2>
       {items.length === 0 ? (
-        <p className="py-6 text-center text-[13px] text-offline">최근에 연 프로젝트가 없습니다.</p>
+        <p className="py-6 text-center text-[13px] text-offline">
+          최근에 작업한 프로젝트가 없습니다.
+        </p>
       ) : (
         <div
           ref={gridRef}
           className="grid gap-3"
-          style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CARD_MIN}px), 1fr))` }}
+          style={{
+            gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CARD_MIN}px), 1fr))`,
+          }}
         >
           {items.slice(0, limit).map((project) => (
             <ProjectCard

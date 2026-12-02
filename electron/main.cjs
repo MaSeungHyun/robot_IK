@@ -1,15 +1,19 @@
-const { app, BrowserWindow, ipcMain, protocol, powerSaveBlocker, Menu } = require('electron')
+const { app, BrowserWindow, ipcMain, protocol, powerSaveBlocker, Menu, dialog } = require('electron')
 const path = require('node:path')
+const crypto = require('node:crypto')
 
 const { createSplashWindow } = require('./splashWindow.cjs')
 const { createLoginWindow } = require('./loginWindow.cjs')
 const { createManagerWindow } = require('./managerWindow.cjs')
 const { readEditorBounds, saveEditorBounds, cascadeEditorBounds } = require('./editorBounds.cjs')
 const { registerProjectIpc, projectNameOf } = require('./projects.cjs')
+const { registerServerIpc, registerServerAssetProtocol, warmServerSession } = require('./serverClient.cjs')
 
 protocol.registerSchemesAsPrivileged([
   // fetch · 워커 · wasm · 공개 자산이 배포 exe 안의 dist 에서 그대로 읽히도록 권한을 연다
   { scheme: 'simulator', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+  // 프로젝트에 받은 서버 에셋(암호화 model.bin)을 메인이 복호화해 GLTFLoader 에 fetch 로 내준다. electron/serverClient.cjs ASSET_SCHEME
+  { scheme: 'simulator-asset', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ])
 
 /**
@@ -41,6 +45,12 @@ const TITLE_BAR_SYMBOL_COLOR = '#f2f5f6'
 
 /** 편집기 헤더 높이 (px). src/index.css --editor-header-height 와 같아야 한다 */
 const EDITOR_CHROME_HEIGHT = 40
+
+/** 편집기 헤더 배경(--color-bg-primary)과 맞춤 */
+const EDITOR_TITLE_BAR_COLOR = '#1b1c1f'
+
+/** 편집기 헤더 글자(--color-text-primary)와 맞춤 */
+const EDITOR_TITLE_BAR_SYMBOL_COLOR = '#f0f0f0'
 
 /** 렌더러가 첫 화면 준비를 알리는 IPC 채널 (electron/preload.cjs 와 같아야 한다) */
 const READY_CHANNEL = 'simulator:renderer-ready'
@@ -87,6 +97,12 @@ const ALLOW_CLOSE_CHANNEL = 'simulator:allow-close'
 /** 렌더러가 저장 확인을 취소한다 */
 const DISMISS_CLOSE_CHANNEL = 'simulator:dismiss-close'
 
+/** 렌더러가 닫기 요청을 받아 저장 확인을 시작했음을 알린다 */
+const CLOSE_ACK_CHANNEL = 'simulator:close-ack'
+
+/** 렌더러가 닫기 요청에 응답하지 않으면 이 시간(ms) 뒤에 창을 닫는다. 새로고침 직후 리스너 공백을 막는다 */
+const CLOSE_PROMPT_TIMEOUT_MS = 1500
+
 /** 렌더러가 앱 버전을 동기적으로 읽을 때 쓰는 IPC 채널 */
 const GET_VERSION_CHANNEL = 'simulator:get-version'
 
@@ -101,6 +117,12 @@ const COMPANY_ID_ARG_PREFIX = '--simulator-company='
 
 /** 편집기 창 preload 에 넘기는 프로젝트 경로 인자 접두사 (electron/preload.cjs 와 같아야 한다) */
 const PROJECT_PATH_ARG_PREFIX = '--simulator-project='
+
+/** 편집기 창 preload 에 넘기는 서버 에셋 범위 토큰 인자 접두사 (electron/preload.cjs 와 같아야 한다) */
+const ASSET_SCOPE_ARG_PREFIX = '--simulator-asset-scope='
+
+/** 배포 빌드에서는 개발자 도구를 열 수 없다 (네트워크·메모리에서 에셋을 꺼내지 못하게). 개발 중에는 연다 */
+const DEVTOOLS_ENABLED = !app.isPackaged
 
 /** 편집기 창 최소 크기 (px) */
 const EDITOR_MIN_WIDTH = 1024
@@ -453,6 +475,7 @@ function clearEditorTimers(entry) {
     clearTimeout(entry.fallbackHoldTimer)
     entry.fallbackHoldTimer = null
   }
+  clearClosePrompt(entry)
 }
 
 function flushEditorRevealWaiters(entry) {
@@ -500,28 +523,66 @@ function persistEditorBounds(entry) {
   saveEditorBounds(app.getPath('userData'), entry.window, entry.key)
 }
 
+/** 닫기 확인 대기와 응답 제한 타이머를 비운다 */
+function clearClosePrompt(entry) {
+  entry.closePromptPending = false
+  if (entry.closePromptTimer) {
+    clearTimeout(entry.closePromptTimer)
+    entry.closePromptTimer = null
+  }
+}
+
+/** 새로고침·렌더러 재시작 때 이전 페이지의 닫기 대기를 버린다. 안 그러면 닫기 버튼이 더 이상 동작하지 않는다 */
+function resetEditorCloseState(entry) {
+  clearClosePrompt(entry)
+}
+
 /** 이 편집기를 저장 확인 없이 바로 닫는다 (렌더러가 이미 확인했거나 잃을 변경이 없을 때) */
 function closeEditorNow(entry) {
   entry.allowClose = true
-  entry.closePromptPending = false
+  clearClosePrompt(entry)
   if (entry.window && !entry.window.isDestroyed()) entry.window.close()
 }
 
 /** 렌더러에 닫기/종료를 물어본다. 저장 확인은 그 창의 렌더러가 한다 */
 function requestEditorClose(entry, reason) {
-  if (entry.closePromptPending) return
-
   const window = entry.window
   if (!window || window.isDestroyed()) return
 
-  // 아직 화면에 뜨지 않은(로딩 중) 창은 잃을 변경이 없다. 렌더러가 응답할 준비가 안 됐을 수도 있어 바로 닫는다
-  if (!entry.revealed || !window.webContents || window.webContents.isDestroyed()) {
+  // 아직 화면에 뜨지 않은(로딩 중) 창이거나 렌더러가 멈추면 저장 확인을 보낼 수 없다. 바로 닫는다
+  if (!entry.revealed || entry.unresponsive || !window.webContents || window.webContents.isDestroyed()) {
     closeEditorNow(entry)
     return
   }
 
+  if (entry.closePromptPending) return
+
   entry.closePromptPending = true
+  if (entry.closePromptTimer) clearTimeout(entry.closePromptTimer)
+  entry.closePromptTimer = setTimeout(() => {
+    entry.closePromptTimer = null
+    if (editors.get(entry.key) !== entry || !entry.closePromptPending || entry.allowClose) return
+    // 렌더러가 요청을 받지 못했다 (새로고침 직후 리스너 없음 등). 닫기 버튼이 멈추지 않게 창을 닫는다
+    closeEditorNow(entry)
+  }, CLOSE_PROMPT_TIMEOUT_MS)
   window.webContents.send(CLOSE_REQUESTED_CHANNEL, reason === 'close' ? 'close' : 'quit')
+}
+
+/** 메인 프레임이 다시 불러지거나 렌더러가 죽으면 닫기 대기 플래그를 비운다 */
+function watchEditorCloseSafety(entry) {
+  const window = entry.window
+  if (!window || window.isDestroyed() || !window.webContents) return
+  const contents = window.webContents
+  const reset = () => {
+    if (editors.get(entry.key) === entry) resetEditorCloseState(entry)
+  }
+  contents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+    if (isMainFrame === false || isInPlace === true) return
+    reset()
+  })
+  contents.on('did-start-loading', reset)
+  contents.on('did-finish-load', reset)
+  contents.on('render-process-gone', reset)
 }
 
 /**
@@ -752,6 +813,7 @@ function createLoginWindowAndShow() {
   const window = createLoginWindow()
   loginWindow = window
   lockNavigation(window)
+  watchWindowRendererSafety(window, { kind: 'login', getLabel: () => '로그인' })
 
   return new Promise((resolve, reject) => {
     let settled = false
@@ -789,6 +851,115 @@ function createLoginWindowAndShow() {
   })
 }
 
+
+/**
+ * 렌더러가 멈추거나 죽어도 네이티브 대화 상자로 다시 불러오거나 종료할 수 있게 한다.
+ * 스플래시 창에는 쓰지 않는다.
+ */
+function watchWindowRendererSafety(window, options = {}) {
+  if (!window || window.isDestroyed() || !window.webContents) return
+  const contents = window.webContents
+  const state = { promptOpen: false, reloading: false }
+
+  const labelOf = () => {
+    if (typeof options.getLabel === 'function') {
+      const label = options.getLabel()
+      if (typeof label === 'string' && label.trim()) return label.trim()
+    }
+    if (!window.isDestroyed()) {
+      const title = window.getTitle()
+      if (typeof title === 'string' && title.trim()) return title.trim()
+    }
+    return 'Factory Simulator'
+  }
+
+  const reload = () => {
+    if (window.isDestroyed() || !window.webContents || window.webContents.isDestroyed()) return
+    state.reloading = true
+    if (typeof options.onReloading === 'function') options.onReloading()
+    const next = window.webContents
+    if (typeof next.forcefullyCrashRenderer === 'function') {
+      next.once('render-process-gone', () => {
+        if (window.isDestroyed() || !window.webContents || window.webContents.isDestroyed()) return
+        window.webContents.reloadIgnoringCache()
+      })
+      next.forcefullyCrashRenderer()
+      return
+    }
+    next.reloadIgnoringCache()
+  }
+
+  const quitApp = () => {
+    isQuitting = true
+    app.quit()
+  }
+
+  const showBox = (config) => dialog.showMessageBox(window.isDestroyed() ? undefined : window, {
+    ...config,
+    noLink: true,
+  })
+
+  contents.on('unresponsive', async () => {
+    if (typeof options.onUnresponsive === 'function') options.onUnresponsive(true)
+    if (state.promptOpen || state.reloading || window.isDestroyed() || isQuitting) return
+    state.promptOpen = true
+    const label = labelOf()
+    let response = 0
+    try {
+      const result = await showBox({
+        type: 'warning',
+        title: '화면이 응답하지 않습니다',
+        message: '화면이 응답하지 않습니다.',
+        detail: `"${label}" 창을 기다리거나, 저장하지 않고 다시 불러오거나, 앱을 종료할 수 있습니다.`,
+        buttons: ['기다리기', '다시 불러오기', '종료'],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      response = result.response
+    } finally {
+      state.promptOpen = false
+    }
+    if (window.isDestroyed() || isQuitting) return
+    if (response === 1) reload()
+    else if (response === 2) quitApp()
+  })
+
+  contents.on('responsive', () => {
+    if (typeof options.onUnresponsive === 'function') options.onUnresponsive(false)
+  })
+
+  contents.on('render-process-gone', async (_event, details) => {
+    if (typeof options.onUnresponsive === 'function') options.onUnresponsive(false)
+    if (state.reloading) {
+      state.reloading = false
+      return
+    }
+    if (!details || details.reason === 'clean-exit') return
+    if (state.promptOpen || window.isDestroyed() || isQuitting) return
+    console.warn('[renderer] render-process-gone', details, options.kind || '')
+    state.promptOpen = true
+    const label = labelOf()
+    let response = 0
+    try {
+      const result = await showBox({
+        type: 'error',
+        title: '화면을 표시할 수 없습니다',
+        message: '화면을 표시할 수 없습니다.',
+        detail: `"${label}" 창이 예기치 않게 종료되었습니다. 다시 불러오거나 앱을 종료할 수 있습니다.`,
+        buttons: ['다시 불러오기', '종료'],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      response = result.response
+    } finally {
+      state.promptOpen = false
+    }
+    if (window.isDestroyed() || isQuitting) return
+    if (response === 1) quitApp()
+    else reload()
+  })
+}
+
 /** 같은 프로젝트를 이어서 열 때 창이 겹치지 않게 어긋나게 배치하는 간격 (px) */
 const EDITOR_CASCADE_STEP = 32
 
@@ -817,8 +988,14 @@ async function createEditorWindow(entry) {
     backgroundColor: '#0a0b0d',
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
     ...(isMac ? { trafficLightPosition: { x: TRAFFIC_LIGHT_X, y: EDITOR_TRAFFIC_LIGHT_Y } } : {}),
-    // 편집기는 헤더에 창 버튼을 두므로 Windows 네이티브 캡션 오버레이는 쓰지 않는다. 맥은 왼쪽 신호등만 유지한다.
-    ...(isMac ? { titleBarOverlay: { height: EDITOR_CHROME_HEIGHT } } : {}),
+    // Windows는 OS가 그리는 캡션 버튼을 쓴다. 렌더러가 멈춰도 최소화·최대화·닫기가 동작한다. 맥은 왼쪽 신호등만 유지한다.
+    titleBarOverlay: isMac
+      ? { height: EDITOR_CHROME_HEIGHT }
+      : {
+          color: EDITOR_TITLE_BAR_COLOR,
+          symbolColor: EDITOR_TITLE_BAR_SYMBOL_COLOR,
+          height: EDITOR_CHROME_HEIGHT,
+        },
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -827,7 +1004,9 @@ async function createEditorWindow(entry) {
       additionalArguments: [
         `${COMPANY_ID_ARG_PREFIX}${activeCompanyId}`,
         `${PROJECT_PATH_ARG_PREFIX}${encodeURIComponent(entry.rawProjectPath)}`,
+        `${ASSET_SCOPE_ARG_PREFIX}${entry.assetScope}`,
       ],
+      devTools: DEVTOOLS_ENABLED,
       // 포커스가 없거나 가려지거나, 스플래시 동안 숨겨져 있어도 프레임·타이머가 줄어들지 않게 한다
       backgroundThrottling: false,
     },
@@ -835,6 +1014,18 @@ async function createEditorWindow(entry) {
   entry.window = window
 
   lockNavigation(window)
+  watchWindowRendererSafety(window, {
+    kind: 'editor',
+    getLabel: () => entry.name,
+    onUnresponsive: (frozen) => {
+      entry.unresponsive = Boolean(frozen)
+    },
+    onReloading: () => {
+      entry.unresponsive = false
+      resetEditorCloseState(entry)
+    },
+  })
+  watchEditorCloseSafety(entry)
 
   entry.pendingMaximize = Boolean(bounds.isMaximized)
 
@@ -905,6 +1096,8 @@ async function createEditorWindow(entry) {
     }
     if (entry.allowClose || isQuitting) return
     if (!window.webContents || window.webContents.isDestroyed()) return
+    // 렌더러가 멈추면 저장 확인 IPC가 도착하지 않는다. 네이티브 닫기 버튼이 동작해야 한다
+    if (entry.unresponsive) return
     event.preventDefault()
     requestEditorClose(entry, 'close')
   })
@@ -932,6 +1125,7 @@ async function createManagerWindowAndLoad() {
   })
   managerWindow = window
   lockNavigation(window)
+  watchWindowRendererSafety(window, { kind: 'manager', getLabel: () => '프로젝트' })
   window.setSkipTaskbar(false)
 
   window.once('ready-to-show', () => {
@@ -1030,6 +1224,8 @@ async function openProjectEditor(projectPath) {
     name,
     projectPath: normalizeProjectPath(rawProjectPath),
     rawProjectPath,
+    // simulator-asset://project/<assetScope>/... 가 이 창의 프로젝트 폴더만 가리키게 하는 임의 토큰
+    assetScope: crypto.randomBytes(16).toString('hex'),
     window: null,
     splash: createSplashState(),
     painted: false,
@@ -1038,6 +1234,8 @@ async function openProjectEditor(projectPath) {
     revealWaiters: [],
     allowClose: false,
     closePromptPending: false,
+    closePromptTimer: null,
+    unresponsive: false,
     discarded: false,
     splashFailed: false,
     showing: false,
@@ -1181,10 +1379,20 @@ ipcMain.handle(QUIT_CHANNEL, (event) => {
   beginExit('quit', entry)
 })
 
+ipcMain.on(CLOSE_ACK_CHANNEL, (event) => {
+  const entry = editorOf(event)
+  if (!entry) return
+  // 렌더러가 저장 확인을 시작했다. 응답 제한 타이머만 멈추고, 사용자가 확인할 때까지 기다린다
+  if (entry.closePromptTimer) {
+    clearTimeout(entry.closePromptTimer)
+    entry.closePromptTimer = null
+  }
+})
+
 ipcMain.handle(ALLOW_CLOSE_CHANNEL, (event, reason) => {
   const entry = editorOf(event)
   if (entry) {
-    entry.closePromptPending = false
+    clearClosePrompt(entry)
     // 닫기: 이 편집기만 닫는다. 닫히면 매니저가 다시 보인다
     if (reason === 'close') {
       closeEditorNow(entry)
@@ -1213,7 +1421,7 @@ ipcMain.handle(DISMISS_CLOSE_CHANNEL, (event) => {
   if (!entry) {
     throw new Error('Unauthorized dismiss-close request')
   }
-  entry.closePromptPending = false
+  clearClosePrompt(entry)
   // 어느 창에서든 취소하면 종료·로그인 복귀 전체를 멈춘다
   pendingExit = null
 })
@@ -1271,10 +1479,11 @@ ipcMain.handle(OVERLAY_CHANNEL, (event, options) => {
   }
   if (window.isDestroyed() || process.platform === 'darwin') return
 
+  const isEditor = Boolean(editorOf(event))
   window.setTitleBarOverlay({
-    color: parseOverlayHex(options && options.color) ?? TITLE_BAR_COLOR,
-    symbolColor: parseOverlayHex(options && options.symbolColor) ?? TITLE_BAR_SYMBOL_COLOR,
-    height: TITLE_BAR_OVERLAY_HEIGHT,
+    color: parseOverlayHex(options && options.color) ?? (isEditor ? EDITOR_TITLE_BAR_COLOR : TITLE_BAR_COLOR),
+    symbolColor: parseOverlayHex(options && options.symbolColor) ?? (isEditor ? EDITOR_TITLE_BAR_SYMBOL_COLOR : TITLE_BAR_SYMBOL_COLOR),
+    height: isEditor ? EDITOR_CHROME_HEIGHT : TITLE_BAR_OVERLAY_HEIGHT,
   })
 })
 
@@ -1366,6 +1575,42 @@ registerProjectIpc({
   isProjectOpen: isProjectOpenInEditor,
 })
 
+// 서버 로그인·에셋 카탈로그. 토큰은 메인 프로세스에만 둔다
+registerServerIpc({
+  ipcMain,
+  isAppWindow: (event) => Boolean(senderWindow(event)),
+  // 서버 에셋은 편집기 창에 열린 프로젝트 폴더에만 받고 읽는다
+  projectPathOf: (event) => {
+    const entry = editorOf(event)
+    return entry ? entry.rawProjectPath : null
+  },
+})
+
+/** 편집기 창의 에셋 범위 토큰 → 그 창의 프로젝트 폴더. 닫힌 창의 토큰은 null */
+function projectPathForAssetScope(scope) {
+  for (const entry of editors.values()) {
+    if (entry.assetScope === scope && entry.window && !entry.window.isDestroyed()) return entry.rawProjectPath
+  }
+  return null
+}
+
+/** 배포 빌드: 개발자 도구 단축키(F12, Ctrl+Shift+I/J/C)를 막고, 어떤 경로로든 열리면 바로 닫는다 */
+function blockDevTools(contents) {
+  if (DEVTOOLS_ENABLED) return
+  contents.on('before-input-event', (event, input) => {
+    const key = String(input.key || '').toLowerCase()
+    const ctrl = input.control || input.meta
+    if (key === 'f12' || (ctrl && input.shift && (key === 'i' || key === 'j' || key === 'c'))) event.preventDefault()
+  })
+  contents.on('devtools-opened', () => {
+    contents.closeDevTools()
+  })
+}
+
+app.on('web-contents-created', (_event, contents) => {
+  blockDevTools(contents)
+})
+
 function installAppMenu() {
   // Default Edit menu roles register Ctrl+Z/C/V accelerators that swallow the keys
   // before the renderer sees them, so canvas undo/copy/paste never run.
@@ -1393,7 +1638,19 @@ function installAppMenu() {
         { role: 'selectAll', registerAccelerator: false },
       ],
     },
-    { role: 'viewMenu' },
+    // 기본 View 메뉴에는 Toggle Developer Tools 가 있어 배포 빌드에서는 뺀다
+    DEVTOOLS_ENABLED
+      ? { role: 'viewMenu' }
+      : {
+          label: 'View',
+          submenu: [
+            { role: 'resetZoom' },
+            { role: 'zoomIn' },
+            { role: 'zoomOut' },
+            { type: 'separator' },
+            { role: 'togglefullscreen' },
+          ],
+        },
     { role: 'windowMenu' },
   ]))
 }
@@ -1402,6 +1659,8 @@ app.whenReady().then(() => {
   if (!hasInstanceLock) return
 
   installAppMenu()
+  registerServerAssetProtocol(protocol, { projectPathForScope: projectPathForAssetScope })
+  warmServerSession()
 
   protocol.registerSource('simulator', {
     routes: [{

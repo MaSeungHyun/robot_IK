@@ -24,7 +24,7 @@ export function withStopPoints(objects: SceneEquipment[], getSettings: () => Rec
   for (const owner of objects) {
     if (owner.kind !== "amr" || !isForklift(base[owner.id]) || extra.some((e) => e.owner === owner.id && e.role === "service")) continue;
     if (!links.some((l) => l.type === "deliver" && l.to === owner.id)) continue;
-    const pose = robotStopPose(owner, 2.5, objects);
+    const pose = robotStopPose(owner, 2.5, objects, base);
     if (pose) extra.push({ dock: { id: `${STOP_POINT_PREFIX}${owner.id}:auto`, kind: "dock", name: `${owner.name} 교체 위치`, ...pose }, owner: owner.id, role: "service" });
   }
   if (!extra.length) return { objects, getSettings };

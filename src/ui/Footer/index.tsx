@@ -6,6 +6,7 @@ import { useModalTransformStore } from "@/stores/useModalTransformStore";
 import { useWalkModeStore } from "@/stores/useWalkModeStore";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
 import { useAgvPathStore } from "@/stores/useAgvPathStore";
+import { useProjectStore } from "@/stores/useProjectStore";
 import { useShuttleZoneStore } from "@/stores/useShuttleZoneStore";
 import FpsReadout from "@/ui/Footer/FpsReadout";
 import SupportAgvPath from "@/ui/Footer/SupportAgvPath";
@@ -26,6 +27,8 @@ export default function Footer() {
   const drawingFor = useAgvPathStore((state) => state.drawingFor);
   const placingFor = useShuttleZoneStore((state) => state.placingFor);
   const renderer = useViewportSettingsStore((state) => state.activeRenderer);
+  const projectName = useProjectStore((state) => state.current?.name ?? null);
+  const projectDirty = useProjectStore((state) => state.dirty);
   const objectCount = useSceneStore(
     (state) => state.objects.filter((object) => object.kind !== "floor").length,
   );
@@ -71,6 +74,17 @@ export default function Footer() {
     >
       <div className="flex min-w-0 flex-wrap items-center gap-1">{left}</div>
       <div className="flex min-w-0 shrink-0 items-center gap-2.5 text-[11px] tabular-nums">
+        {projectName && (
+          <>
+            <span className="flex min-w-0 items-center gap-1 text-text-primary" title={projectName}>
+              <span className="max-w-48 truncate">{projectName}</span>
+              {projectDirty && (
+                <span className="size-1.5 shrink-0 rounded-full bg-text-secondary" aria-label="저장되지 않은 변경 사항" />
+              )}
+            </span>
+            <span className="h-3 w-px bg-white/10" aria-hidden />
+          </>
+        )}
         <span className="whitespace-nowrap">
           {renderer === "webgpu" ? "WebGPU" : renderer === "webgl" ? "WebGL" : "렌더러"}
         </span>

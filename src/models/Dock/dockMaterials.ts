@@ -1,7 +1,8 @@
 import { Group, Mesh, MeshBasicMaterial, PlaneGeometry } from "three";
+import { MODEL_FOOTPRINT } from "@/constants/footprints";
 
 /** Shared dock pad geometry and tints (one material per grade, so the instanced scene batches them). */
-export const dockGeometry = new PlaneGeometry(1.3, 1.3);
+export const dockGeometry = new PlaneGeometry(MODEL_FOOTPRINT.dock[0], MODEL_FOOTPRINT.dock[1]);
 /** 일반 도크 바닥 패드 색 (1.3 m 정사각) */
 export const dockMaterial = new MeshBasicMaterial({
   color: "#075985",

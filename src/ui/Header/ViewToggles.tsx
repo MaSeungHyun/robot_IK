@@ -9,7 +9,7 @@ export default function ViewToggles() {
     <>
       <IconButton
         icon="Map"
-        label="미니맵"
+        label="미니맵 (M)"
         active={minimap}
         aria-pressed={minimap}
         onClick={() => useViewportSettingsStore.getState().toggleMinimap()}

@@ -3,11 +3,9 @@ import { RACK_M_MODEL } from "@/constants/cycle";
 import { AMR_MODEL, PALLET_MODEL, RACK_MODEL, SCAN_TUNNEL_MODEL } from "@/constants/modelPoints.generated";
 import { CRANE_DEFAULTS } from "@/constants/crane";
 import { CONVEYOR_LAYOUT } from "@/constants/conveyorLayoutConfig";
-import { MODEL_FOOTPRINT } from "@/constants/footprints";
-import { RACK_CONFIG } from "@/constants/rack";
-import { SCAN_TUNNEL } from "@/domain/conveyor/scanTunnel";
 import { incrementLineLabel, isLineSignEnabled } from "@/domain/layout/lineLabel";
-import { asrsFootprint, asrsFrame, asrsGridSlots, asrsParams } from "@/domain/rack/asrsLayout";
+import { equipmentFootprint } from "@/domain/layout/equipmentFootprint";
+import { asrsFrame, asrsGridSlots, asrsParams } from "@/domain/rack/asrsLayout";
 import type {
   ArrayGroupRef,
   ArrayModifier,
@@ -96,14 +94,6 @@ function vec3(value: ArrayOffsetVec | undefined, fallback: ArrayOffsetVec, clamp
 
 function sameVec(a: ArrayOffsetVec, b: ArrayOffsetVec) {
   return almost(a.x, b.x) && almost(a.y, b.y) && almost(a.z, b.z);
-}
-
-function boundsSize(min: readonly [number, number, number], max: readonly [number, number, number]): ArrayOffsetVec {
-  return {
-    x: Math.max(0.01, max[0] - min[0]),
-    y: Math.max(0.01, max[1] - min[1]),
-    z: Math.max(0.01, max[2] - min[2]),
-  };
 }
 
 function skippedSlots(raw: number[] | undefined, count: number) {
@@ -251,56 +241,33 @@ export function rackArraySize(object: Pick<SceneEquipment, "kind">, settings: Eq
 }
 
 export function arrayItemSize(object: Pick<SceneEquipment, "kind" | "conveyorLength" | "floor">, settings: EquipmentSettings | undefined): ArrayOffsetVec {
+  const [x, z] = equipmentFootprint(object.kind, object, settings, settings?.conveyorRole);
+  let y = 1;
   if (object.kind === "rack") {
-    const [x, z] = settings?.rackType === "mobile"
-      ? [RACK_M_MODEL.width, RACK_M_MODEL.depth]
-      : settings?.rackType === "asrs"
-        ? asrsFootprint(settings)
-        : RACK_CONFIG.footprint;
-    let y = Math.max(0.01, RACK_MODEL.max[1]);
+    y = Math.max(0.01, RACK_MODEL.max[1]);
     if (settings?.rackType === "mobile") y = Math.max(0.01, RACK_M_MODEL.height);
     if (settings?.rackType === "asrs") {
       const frame = asrsFrame(asrsGridSlots(asrsParams(settings)));
       y = Math.max(0.01, frame.height + ASRS_DEFAULTS.lidThickness);
     }
-    return { x: Math.max(0.01, x), y, z: Math.max(0.01, z) };
+  } else if (object.kind === "conveyor") {
+    y = Math.max(0.01, CONVEYOR_LAYOUT.height);
+  } else if (object.kind === "scanner") {
+    y = Math.max(0.01, SCAN_TUNNEL_MODEL.max[1] - SCAN_TUNNEL_MODEL.min[1]);
+  } else if (object.kind === "amr") {
+    y = Math.max(0.01, AMR_MODEL.max[1] - AMR_MODEL.min[1]);
+  } else if (object.kind === "pallet") {
+    y = Math.max(0.01, PALLET_MODEL.max[1] - PALLET_MODEL.min[1]);
+  } else if (object.kind === "crane") {
+    y = Math.max(0.01, settings?.craneMastHeight ?? CRANE_DEFAULTS.mastHeight);
+  } else if (object.kind === "floor" && object.floor) {
+    y = Math.max(0.01, object.floor.wallHeight || 1);
+  } else if (object.kind === "door") {
+    y = Math.max(0.01, settings?.doorHeight ?? 3);
+  } else if (object.kind === "dock") {
+    y = Math.max(0.01, AMR_MODEL.max[1] - AMR_MODEL.min[1]);
   }
-  if (object.kind === "conveyor") {
-    const length = object.conveyorLength ?? CONVEYOR_LAYOUT.length;
-    return { x: Math.max(0.01, CONVEYOR_LAYOUT.width), y: Math.max(0.01, CONVEYOR_LAYOUT.height), z: Math.max(0.01, length) };
-  }
-  if (object.kind === "scanner") {
-    return {
-      x: Math.max(0.01, SCAN_TUNNEL.width),
-      y: Math.max(0.01, SCAN_TUNNEL_MODEL.max[1] - SCAN_TUNNEL_MODEL.min[1]),
-      z: Math.max(0.01, SCAN_TUNNEL.length),
-    };
-  }
-  if (object.kind === "amr") return boundsSize(AMR_MODEL.min, AMR_MODEL.max);
-  if (object.kind === "pallet") return boundsSize(PALLET_MODEL.min, PALLET_MODEL.max);
-  if (object.kind === "robot") {
-    const [x, z] = MODEL_FOOTPRINT.robot;
-    return { x: Math.max(0.01, x), y: 1, z: Math.max(0.01, z) };
-  }
-  if (object.kind === "crane") {
-    return {
-      x: 2,
-      y: Math.max(0.01, settings?.craneMastHeight ?? CRANE_DEFAULTS.mastHeight),
-      z: Math.max(0.01, settings?.craneRailLength ?? CRANE_DEFAULTS.railLength),
-    };
-  }
-  if (object.kind === "floor" && object.floor) {
-    return { x: Math.max(0.01, object.floor.width), y: Math.max(0.01, object.floor.wallHeight || 1), z: Math.max(0.01, object.floor.depth) };
-  }
-  if (object.kind === "door") {
-    return { x: Math.max(0.01, settings?.doorWidth ?? 2), y: Math.max(0.01, settings?.doorHeight ?? 3), z: 0.2 };
-  }
-  if (object.kind === "dock") {
-    const [x, z] = MODEL_FOOTPRINT.amr;
-    return { x: Math.max(0.01, x), y: Math.max(0.01, AMR_MODEL.max[1] - AMR_MODEL.min[1]), z: Math.max(0.01, z) };
-  }
-  const fallback = MODEL_FOOTPRINT.amr;
-  return { x: Math.max(0.01, fallback[0]), y: 1, z: Math.max(0.01, fallback[1]) };
+  return { x: Math.max(0.01, x), y, z: Math.max(0.01, z) };
 }
 
 /** 한 슬롯 간격(월드 XZ + 높이 Y). 상대 오프셋(바운딩 배수)과 상수 오프셋(m)을 로컬에서 더한 뒤 yaw 로 돌린다. */

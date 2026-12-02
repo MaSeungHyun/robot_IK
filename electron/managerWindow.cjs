@@ -1,4 +1,4 @@
-const { BrowserWindow } = require('electron')
+const { app, BrowserWindow } = require('electron')
 const path = require('node:path')
 
 /** 프로젝트 매니저 창 크기 (px) */
@@ -42,6 +42,8 @@ function createManagerWindow(options = {}) {
           height: TITLE_BAR_OVERLAY_HEIGHT,
         },
     webPreferences: {
+      // 배포 빌드에서는 개발자 도구를 열 수 없다 (main.cjs DEVTOOLS_ENABLED 와 같다)
+      devTools: !app.isPackaged,
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,

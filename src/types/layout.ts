@@ -176,6 +176,8 @@ export type EquipmentSettings={outboundRatio?:number;speed:number;reach:number;c
   robotPedestal?:"none"|"base"|"place";
   /** Robot only: arm model. "default" (omitted) = RobotArm.glb, "demo" = src/demo/models/RobotArm.glb. */
   robotModel?:"default"|"demo";
+  /** 서버에서 받은 에셋(<프로젝트>/Assets/<id>@<version>)으로 배치한 설비. 프로젝트 manifest.assets 로 기록된다 */
+  serverAsset?:{id:string;version:string};
   /** Pedestal turn relative to the robot yaw, degrees (absent = 0: turns with the robot). Visual + pallet footprint only. */
   robotPedestalYaw?:number};
 /** "inbound" = 입고, "outbound" = 출고. 구버전 "craneIn"/"craneOut" 은 migrateConveyorRole 이 입고/출고로 옮긴다. */

@@ -2,6 +2,7 @@ import { bookmarkScope, loadBookmarks } from "@/viewport/camera/cameraBookmarks"
 import { loadView } from "@/viewport/camera/cameraPersist";
 import { settingsFor, useSceneStore } from "@/stores/useSceneStore";
 import { templateErrors } from "@/domain/layout/templateValidation";
+import { isDefaultWorld, pickWorld, useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
 import type { SceneTemplate, TemplateEquipment } from "@/types/sceneTemplate";
 import type { TemplateLink } from "@/types/links";
 
@@ -21,6 +22,7 @@ export function buildSceneTemplate(meta: { id?: string; name?: string; descripti
   const view = loadView(scope) ?? templateCamera?.view;
   const bookmarks = loadBookmarks(scope, templateCamera?.bookmarks);
   const camera = { ...(view ? { view } : {}), ...(bookmarks.some(Boolean) ? { bookmarks } : {}) };
+  const world = pickWorld(useViewportSettingsStore.getState());
   const equipment: TemplateEquipment[] = objects.map((o) => {
     const entry: TemplateEquipment = { kind: o.kind, x: round(o.x), z: round(o.z), yaw: round(o.yaw) };
     const out = entry as { -readonly [K in keyof TemplateEquipment]: TemplateEquipment[K] };
@@ -52,6 +54,7 @@ export function buildSceneTemplate(meta: { id?: string; name?: string; descripti
     ...(autoConnect ? {} : { autoConnect: false }),
     ...(props.length ? { props: props.map((p) => ({ ...p })) } : {}),
     ...(camera.view || camera.bookmarks ? { camera } : {}),
+    ...(isDefaultWorld(world) ? {} : { world }),
   };
 }
 

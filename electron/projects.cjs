@@ -93,6 +93,48 @@ function findManifestFile(dir) {
   return null
 }
 
+/** 서버 에셋 id·버전 규칙 (electron/serverClient.cjs SAFE_ID 와 같다) */
+const ASSET_REF_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+
+const ASSET_SHA256 = /^[a-fA-F0-9]{64}$/
+const ASSET_KEY_ID = /^\d{4}-(0[1-9]|1[0-2])$/
+
+/** 프로젝트가 쓰는 서버 에셋 목록. 없거나 비면 undefined (기존 프로젝트와 호환) */
+function asAssetRefs(value) {
+  if (!Array.isArray(value)) return undefined
+  const seen = new Set()
+  const refs = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue
+    if (!ASSET_REF_ID.test(String(entry.id)) || !ASSET_REF_ID.test(String(entry.version))) continue
+    const key = entry.id + "@" + entry.version
+    if (seen.has(key)) continue
+    seen.add(key)
+    const ref = { id: entry.id, version: entry.version }
+    // 받은 파일의 평문 SHA-256 과 암호화 keyId (electron/serverClient.cjs meta.json). 열 때 다시 받아야 하는지 비교한다
+    if (typeof entry.sha256 === "string" && ASSET_SHA256.test(entry.sha256)) ref.sha256 = entry.sha256.toLowerCase()
+    if (typeof entry.keyId === "string" && ASSET_KEY_ID.test(entry.keyId)) ref.keyId = entry.keyId
+    refs.push(ref)
+  }
+  return refs.length > 0 ? refs : undefined
+}
+
+/** 프로젝트 Assets/<id>@<version>/meta.json 에서 받은 파일 정보(sha256, keyId)를 읽는다 */
+function downloadedAssetInfo(projectDir, ref) {
+  const meta = tryReadJson(path.join(projectDir, "Assets", `${ref.id}@${ref.version}`, "meta.json"))
+  if (!meta || meta.source !== "server" || meta.id !== ref.id || meta.version !== ref.version) return ref
+  return { ...ref, sha256: meta.sha256, keyId: meta.keyId }
+}
+
+/** 장면 설비 settings.serverAsset 에서 쓰는 서버 에셋 목록을 모은다. projectDir 가 있으면 받은 파일의 sha256·keyId 도 넣는다 */
+function sceneAssetRefs(scene, projectDir) {
+  const refs = Array.isArray(scene?.equipment)
+    ? scene.equipment.map((entry) => entry?.settings?.serverAsset).filter(Boolean)
+    : []
+  const list = asAssetRefs(refs)
+  return list && projectDir ? asAssetRefs(list.map((ref) => downloadedAssetInfo(projectDir, ref))) : list
+}
+
 function asManifest(value, fallbackName) {
   if (!value || typeof value !== "object") return null
   const name = typeof value.name === "string" && value.name.trim() ? value.name.trim() : fallbackName
@@ -111,6 +153,8 @@ function asManifest(value, fallbackName) {
   if (isCompanyId(value.companyId)) manifest.companyId = value.companyId
   if (typeof value.sourceTemplateId === "string" && value.sourceTemplateId) manifest.sourceTemplateId = value.sourceTemplateId
   if (typeof value.thumbnail === "string" && value.thumbnail) manifest.thumbnail = value.thumbnail
+  const assets = asAssetRefs(value.assets)
+  if (assets) manifest.assets = assets
   return manifest
 }
 
@@ -167,15 +211,18 @@ function samePath(a, b) {
 
 const THUMBNAIL_MAX_BYTES = 512 * 1024
 const THUMBNAIL_WEBP = "thumbnail.webp"
+/** 저장할 때 장면 둘레를 돌며 찍은 호버용 이미지(가로로 이은 스프라이트) */
+const TURNTABLE_WEBP = "turntable.webp"
+const TURNTABLE_MAX_BYTES = 1024 * 1024
 const THUMBNAIL_PNG = "thumbnail.png"
 
 const isPng = (buf) => buf.length >= 8 && buf.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
 const isWebp = (buf) => buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP"
 
-function readThumbnailFile(file, mime, valid) {
+function readThumbnailFile(file, mime, valid, maxBytes = THUMBNAIL_MAX_BYTES) {
   try {
     const stat = fs.statSync(file)
-    if (!stat.isFile() || stat.size < 8 || stat.size > THUMBNAIL_MAX_BYTES) return undefined
+    if (!stat.isFile() || stat.size < 8 || stat.size > maxBytes) return undefined
     const buf = fs.readFileSync(file)
     if (!valid(buf)) return undefined
     return `data:${mime};base64,` + buf.toString("base64")
@@ -193,12 +240,12 @@ function readThumbnail(dir) {
 }
 
 /** 렌더러가 만든 WebP 썸네일을 프로젝트 폴더 안 고정 파일명으로 쓴다. 잘못된 데이터는 무시하고, 실패해도 저장은 막지 않는다. */
-function writeThumbnail(projectDir, data) {
+function writeThumbnail(projectDir, data, name = THUMBNAIL_WEBP, maxBytes = THUMBNAIL_MAX_BYTES) {
   if (!data) return
   try {
     const buf = Buffer.from(data)
-    if (buf.length > THUMBNAIL_MAX_BYTES || !isWebp(buf)) return
-    const file = path.join(projectDir, THUMBNAIL_WEBP)
+    if (buf.length > maxBytes || !isWebp(buf)) return
+    const file = path.join(projectDir, name)
     const temp = file + ".tmp"
     fs.writeFileSync(temp, buf)
     fs.renameSync(temp, file)
@@ -218,6 +265,7 @@ function summarize(project) {
     updatedAt: project.manifest.updatedAt,
     mainScene: project.manifest.mainScene,
     thumbnail: readThumbnail(project.path),
+    hasTurntable: fs.existsSync(path.join(project.path, TURNTABLE_WEBP)),
   }
 }
 
@@ -335,16 +383,28 @@ function openProject(projectPath) {
   return { ...summarize(project), scene, manifest: project.manifest }
 }
 
-function saveProject(projectPath, scene, thumbnail) {
+/** 호버할 때 읽는 턴테이블 스프라이트(data URL). 없거나 잘못됐으면 null */
+function readTurntable(projectPath) {
+  const project = readProject(path.resolve(String(projectPath)))
+  if (!project) return null
+  return readThumbnailFile(path.join(project.path, TURNTABLE_WEBP), "image/webp", isWebp, TURNTABLE_MAX_BYTES) ?? null
+}
+
+function saveProject(projectPath, scene, thumbnail, turntable) {
   const project = readProject(path.resolve(String(projectPath)))
   if (!project) throw new Error("프로젝트 파일을 찾을 수 없습니다.")
   if (!scene || typeof scene !== "object" || !Array.isArray(scene.equipment)) {
     throw new Error("저장할 장면 데이터가 올바르지 않습니다.")
   }
   const manifest = { ...project.manifest, updatedAt: new Date().toISOString() }
+  // 장면에 배치된 서버 에셋(settings.serverAsset)을 manifest.assets 로 기록한다. 없으면 필드를 뺀다
+  const assets = sceneAssetRefs(scene, project.path)
+  if (assets) manifest.assets = assets
+  else delete manifest.assets
   writeJson(path.join(project.path, "project.json"), manifest)
   writeJson(sceneFileOf({ ...project, manifest }), scene)
   writeThumbnail(project.path, thumbnail)
+  writeThumbnail(project.path, turntable, TURNTABLE_WEBP, TURNTABLE_MAX_BYTES)
   touchRecent(project.path)
   return summarize({ path: project.path, manifest })
 }
@@ -449,6 +509,39 @@ function wrap(fn) {
   }
 }
 
+/**
+ * 서버 에셋 저장·복호화용 프로젝트 정보 { path, id, assets }.
+ * id 는 매니페스트에 실제로 적힌 값만 쓴다 (asManifest 는 없으면 매번 새로 만들므로 AAD 에 쓸 수 없다). 없으면 id: null
+ */
+function readProjectInfo(projectPath) {
+  try {
+    const dir = path.resolve(String(projectPath))
+    const manifestFile = findManifestFile(dir)
+    if (!manifestFile) return null
+    const raw = tryReadJson(manifestFile)
+    if (!raw || typeof raw !== "object") return null
+    return {
+      path: dir,
+      id: typeof raw.id === "string" && raw.id ? raw.id : null,
+      assets: asAssetRefs(raw.assets) ?? [],
+    }
+  } catch {
+    return null
+  }
+}
+
+/** 매니페스트에 id 가 없으면 하나 만들어 기록하고 readProjectInfo 결과를 돌려준다 */
+function ensureProjectId(projectPath) {
+  const info = readProjectInfo(projectPath)
+  if (!info || info.id) return info
+  const manifestFile = findManifestFile(info.path)
+  const raw = manifestFile ? tryReadJson(manifestFile) : null
+  if (!raw) return info
+  const id = crypto.randomUUID()
+  writeJson(manifestFile, { ...raw, id })
+  return { ...info, id }
+}
+
 /** 프로젝트 폴더의 매니페스트에서 표시 이름을 읽는다. 읽을 수 없으면 null */
 function projectNameOf(projectPath) {
   try {
@@ -487,7 +580,8 @@ function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow, getWorkspace
   ipcMain.handle("simulator:projects-list", guard(wrap(() => ({ projects: listKnownProjects(), recents: listRecents(), root: simulatorRoot(), projectsDir: projectsRoot() }))))
   ipcMain.handle("simulator:projects-create", guard(wrap((payload) => createProject(payload ?? {}))))
   ipcMain.handle("simulator:projects-open", guard(wrap((projectPath) => openProject(projectPath))))
-  ipcMain.handle("simulator:projects-save", guard(wrap(({ path: projectPath, scene, thumbnail }) => saveProject(projectPath, scene, thumbnail))))
+  ipcMain.handle("simulator:projects-save", guard(wrap(({ path: projectPath, scene, thumbnail, turntable }) => saveProject(projectPath, scene, thumbnail, turntable))))
+  ipcMain.handle("simulator:projects-turntable", guard(wrap((projectPath) => readTurntable(projectPath))))
   ipcMain.handle("simulator:projects-reveal", guard(wrap((projectPath) => revealProject(projectPath))))
   ipcMain.handle("simulator:projects-delete", guard(wrap((projectPath) => {
     if (openInEditor(projectPath)) throw new Error(OPEN_PROJECT_MESSAGE)
@@ -531,6 +625,8 @@ function registerProjectIpc({ ipcMain, isFromWindow, getMainWindow, getWorkspace
 module.exports = {
   registerProjectIpc,
   projectNameOf,
+  readProjectInfo,
+  ensureProjectId,
   simulatorRoot,
   SKIP_TEMPLATE_IDS,
 }

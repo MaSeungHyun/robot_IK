@@ -1,12 +1,10 @@
-import { scanTunnelUrl as scannerUrl, robotArmUrl as robotUrl, palletUrl, amrUrl, rackUrl, forkliftUrl, railConditionUrl, transferForkliftUrl } from "@/constants/modelAssets";
 import { useGLTF } from "@/lib/three/gltfLoader";
 import { useEffect, useMemo } from "react";
 import { buildModelGhost, type GhostModelKind } from "@/viewport/editor/ghostModels";
 
-export default function ModelGhost({ kind }: { kind: GhostModelKind }) {
-  const { scene } = useGLTF(
-    kind === "robot" ? robotUrl : kind === "pallet" ? palletUrl : kind === "scanner" ? scannerUrl : kind === "rack" ? rackUrl : kind === "forklift" ? forkliftUrl : kind === "rail" ? railConditionUrl ?? amrUrl : kind === "transfer" ? transferForkliftUrl ?? amrUrl : amrUrl,
-  );
+/** Translucent placement preview of a GLB. `url` is the cache key (useGLTF + useMemo). */
+export default function ModelGhost({ kind, url }: { kind: GhostModelKind; url: string }) {
+  const { scene } = useGLTF(url);
   const ghost = useMemo(() => buildModelGhost(kind, scene), [scene, kind]);
 
   useEffect(() => ghost.dispose, [ghost]);

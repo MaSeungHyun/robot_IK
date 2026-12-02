@@ -1,10 +1,11 @@
 import type { AppMenubarMenu } from "@/components/Menubar";
+import { isServerApiAvailable, serverClient } from "@/domain/server/serverClient";
 import { isElectron } from "@/lib/isElectron";
 import { isMacAppWindow } from "@/lib/appWindow";
 import { useDashboardStore } from "@/stores/useDashboardStore";
 import { useHudStore } from "@/stores/useHudStore";
 import { useAutoLayoutStore } from "@/stores/useAutoLayoutStore";
-import { useModalTransformStore } from "@/stores/useModalTransformStore";
+import { copySelected, duplicateSelected, pasteClipboard } from "@/stores/actions/clipboard";
 import { selectedIds, useSceneStore } from "@/stores/useSceneStore";
 import { useProjectStore } from "@/stores/useProjectStore";
 import { useViewportSettingsStore } from "@/stores/useViewportSettingsStore";
@@ -37,6 +38,14 @@ export function switchCompany() {
   useProjectStore.getState().requestLeave("switchCompany");
 }
 
+/** 저장된 서버 로그인(토큰)을 지우고 로그인 창으로 돌아간다 */
+export function logOut() {
+  void serverClient
+    .logout()
+    .catch((error: unknown) => console.error("Failed to log out of the server:", error))
+    .finally(switchCompany);
+}
+
 /** 프로젝트 매니저에서 동작하는 File / Help 항목만 남긴다. */
 export function managerMenus(state: MenuState, onAbout: () => void, onShortcuts: () => void): AppMenubarMenu[] {
   return [
@@ -49,6 +58,7 @@ export function managerMenus(state: MenuState, onAbout: () => void, onShortcuts:
         { label: "Recent Projects", disabled: state.busy, onSelect: () => useProjectStore.getState().requestLeave("open") },
         { type: "separator" },
         { label: "Switch Account", onSelect: switchCompany },
+        ...(isServerApiAvailable() ? [{ label: "Log Out", onSelect: logOut }] : []),
         { type: "separator" },
         { label: "Quit", onSelect: () => useProjectStore.getState().requestLeave("quit") },
       ],
@@ -69,6 +79,7 @@ export function editorMenus(state: MenuState, onAbout: () => void, onShortcuts: 
     {
       type: "checkbox",
       label: "미니맵",
+      shortcut: "M",
       checked: () => useViewportSettingsStore.getState().minimap,
       onSelect: () => useViewportSettingsStore.getState().toggleMinimap(),
     },
@@ -154,24 +165,14 @@ export function editorMenus(state: MenuState, onAbout: () => void, onShortcuts: 
           label: "복사",
           shortcut: `${menuMod}C`,
           disabled: !state.editing || !state.selected,
-          onSelect: () => {
-            const scene = useSceneStore.getState();
-            const object = scene.selected ? scene.objects.find((entry) => entry.id === scene.selected) : undefined;
-            if (!object) return;
-            useModalTransformStore.getState().copy({ object, settings: scene.settings[object.id] });
-          },
+          onSelect: () => copySelected(),
         },
         { label: "붙여넣기", shortcut: `${menuMod}V`, disabled: !state.editing || !state.hasClipboard || state.pending, onSelect: () => pasteClipboard() },
         {
           label: "복제",
           shortcut: `${menuMod}D`,
           disabled: !state.editing || !state.selected || state.pending,
-          onSelect: () => {
-            const scene = useSceneStore.getState();
-            const object = scene.selected ? scene.objects.find((entry) => entry.id === scene.selected) : undefined;
-            if (!object) return;
-            pasteSource({ object, settings: scene.settings[object.id] });
-          },
+          onSelect: () => duplicateSelected(),
         },
         {
           label: "삭제",
@@ -194,22 +195,4 @@ export function editorMenus(state: MenuState, onAbout: () => void, onShortcuts: 
       ],
     },
   ];
-}
-
-function pasteSource(source: NonNullable<ReturnType<typeof useModalTransformStore.getState>["clipboard"]>) {
-  const id = useSceneStore.getState().duplicate(source.object, source.settings);
-  if (!id) return;
-  const object = useSceneStore.getState().objects.find((entry) => entry.id === id);
-  if (!object) return;
-  useModalTransformStore.getState().begin({
-    mode: "move",
-    id,
-    origin: { x: object.x, z: object.z, yaw: object.yaw },
-    created: true,
-  });
-}
-
-export function pasteClipboard() {
-  const clipboard = useModalTransformStore.getState().clipboard;
-  if (clipboard) pasteSource(clipboard);
 }

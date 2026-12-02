@@ -5,8 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useOverlayHelper } from "@/viewport/useOverlayHelper";
 import { Plane, Raycaster, Vector2, Vector3, type Camera, type Group } from "three";
 import { CONVEYOR_LAYOUT } from "@/constants/conveyorLayoutConfig";
-import { snapRailInOutLength } from "@/constants/railInOutConveyor";
-import { beltLength, beltLocalPoint, isStraightBelt } from "@/domain/conveyor/conveyorLayout";
+import { beltLength, beltLocalPoint, isStraightBelt, snapBeltLength } from "@/domain/conveyor/conveyorLayout";
 import { previewInOutConveyor } from "@/models/Conveyor/inOutConveyorModel";
 import { clearConveyorLengthPreview, setConveyorLengthPreview } from "@/stores/conveyorLengthPreview";
 import { useSceneStore } from "@/stores/useSceneStore";
@@ -35,10 +34,10 @@ function axisDir(yaw: number) {
   return { x: Math.sin(yaw), z: Math.cos(yaw) };
 }
 
-/** Selected straight belts that store a length: inbound/outbound/ship, or any belt with conveyorLength. */
-export function supportsConveyorLength(entity: SceneEquipment, role: string | undefined) {
-  if (!isStraightBelt(entity)) return false;
-  return isRailInOutRole(role as ConveyorRole) || (entity.conveyorLength != null && entity.conveyorLength > 0);
+/** Selected straight belts that store a length: inbound/outbound/ship, any belt with conveyorLength, or a downloaded server-asset belt. */
+export function supportsConveyorLength(entity: SceneEquipment, role: string | undefined, hasServerAsset = false) {
+  if (entity.kind !== "conveyor" || !isStraightBelt(entity)) return false;
+  return isRailInOutRole(role as ConveyorRole) || (entity.conveyorLength != null && entity.conveyorLength > 0) || hasServerAsset;
 }
 
 type DragHold = {
@@ -59,6 +58,7 @@ type DragHold = {
  */
 export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipment }) {
   const role = useSceneStore((state) => state.settings[entity.id]?.conveyorRole);
+  const hasServerAsset = useSceneStore((state) => Boolean(state.settings[entity.id]?.serverAsset));
   const selected = useSceneStore((state) => state.editing && state.selected === entity.id);
   const camera = useThree((state) => state.camera);
   const gl = useThree((state) => state.gl);
@@ -140,7 +140,7 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
       group.position.z = z;
     }
     previewInOutConveyor(entity.id, nextLength);
-    setConveyorLengthPreview(entity.id, nextLength);
+    setConveyorLengthPreview(entity.id, nextLength, { x, z });
     const half = nextLength / 2;
     if (startHandle.current) startHandle.current.position.z = -half;
     if (endHandle.current) endHandle.current.position.z = half;
@@ -194,7 +194,7 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
       const along = hold.end === "end"
         ? (point.x - hold.fixedX) * hold.dirX + (point.z - hold.fixedZ) * hold.dirZ
         : (hold.fixedX - point.x) * hold.dirX + (hold.fixedZ - point.z) * hold.dirZ;
-      nextLength = snapRailInOutLength(along);
+      nextLength = snapBeltLength(along, role as ConveyorRole);
       const half = nextLength / 2;
       x = hold.end === "end" ? hold.fixedX + hold.dirX * half : hold.fixedX - hold.dirX * half;
       z = hold.end === "end" ? hold.fixedZ + hold.dirZ * half : hold.fixedZ - hold.dirZ * half;
@@ -213,7 +213,7 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
     const along = hold.end === "end"
       ? (point.x - hold.fixedX) * hold.dirX + (point.z - hold.fixedZ) * hold.dirZ
       : (hold.fixedX - point.x) * hold.dirX + (hold.fixedZ - point.z) * hold.dirZ;
-    const nextLength = snapRailInOutLength(along);
+    const nextLength = snapBeltLength(along, role as ConveyorRole);
     const half = nextLength / 2;
     const x = hold.end === "end" ? hold.fixedX + hold.dirX * half : hold.fixedX - hold.dirX * half;
     const z = hold.end === "end" ? hold.fixedZ + hold.dirZ * half : hold.fixedZ - hold.dirZ * half;
@@ -280,7 +280,7 @@ export default function ConveyorLengthHandles({ entity }: { entity: SceneEquipme
     setActiveEnd(endName);
   };
 
-  if (!selected || !supportsConveyorLength(entity, role)) return null;
+  if (!selected || !supportsConveyorLength(entity, role, hasServerAsset)) return null;
 
   const ends: { id: End; x: number; z: number; yaw: number; ref: typeof startHandle }[] = [
     { id: "start", ...start, ref: startHandle },

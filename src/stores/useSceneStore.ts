@@ -9,9 +9,9 @@ import { useSimulationStore } from "./useSimulationStore";
 import { useViewportSettingsStore } from "./useViewportSettingsStore";
 import { validateScene } from "@/domain/amr/navigation/sceneValidation";
 import { applyConveyorLengthChange } from "@/domain/conveyor/applyConveyorLength";
-import { beltConnections,extendBelt } from "@/domain/conveyor/conveyorLayout";
+import { beltConnections,extendBelt,snapBeltLength } from "@/domain/conveyor/conveyorLayout";
 import { lineConveyorIds,lineScannerIds,scannerExtension,scannerOutletTaken } from "@/domain/conveyor/scannerBelt";
-import { RAIL_IN_OUT_LENGTH } from "@/constants/conveyorLayoutConfig";
+import { CONVEYOR_LAYOUT, RAIL_IN_OUT_LENGTH } from "@/constants/conveyorLayoutConfig";
 import { snapRailInOutLength } from "@/constants/railInOutConveyor";
 import { SCENE_TEMPLATES } from "@/constants/sceneTemplates";
 import type { SceneTemplate, TemplateCamera, TemplateLighting, TemplateProp } from "@/types/sceneTemplate";
@@ -95,9 +95,27 @@ const pruneMounts=(state:{objects:SceneEquipment[];links:SceneLink[]},settings:R
   const next={...settings};for(const id of gone)delete next[id];
   return {settings:next,objects:state.objects.filter(o=>!gone.has(o.id)),links:state.links.filter(l=>!gone.has(l.from)&&!gone.has(l.to))};
 };
-/** Copies of the pallets mounted on `source`, mounted on `copy` (ids from `nextId`). */
-const copyMounts=(objects:SceneEquipment[],settings:Record<string,EquipmentSettings>,source:string,copy:SceneEquipment,nextId:number)=>
-  mountedPallets(objects,settings,new Set([source])).map((pallet,i)=>({object:{...pallet,x:copy.x,z:copy.z,yaw:copy.yaw,id:`pallet-${nextId+i}`,name:`${EQUIPMENT_NAMES.pallet} ${nextId+i}`} as SceneEquipment,config:migrateSettings("pallet",{...settings[pallet.id],mountedOn:copy.id})}));
+/** Remap id-valued settings on a pasted copy. A complete array group keeps a remapped modifier; a partial copy becomes independent. */
+const remapCopiedSettings=(kind:EquipmentKind,config:EquipmentSettings,idMap:Map<string,string>,groupMap:Map<string,string>):EquipmentSettings=>{
+  let next=migrateSettings(kind,{...config});
+  const groupId=groupIdOf(next);
+  const owned=next.modifiers?.find((entry)=>entry.type==="array")?.id;
+  const mapped=(owned&&groupMap.get(owned))||(groupId?groupMap.get(groupId):undefined);
+  if(!mapped)next=clearArrayMembership(next);
+  else{
+    if(next.arrayGroup)next={...next,arrayGroup:{...next.arrayGroup,id:mapped}};
+    if(next.modifiers)next={...next,modifiers:next.modifiers.map((entry)=>{
+      if(entry.type!=="array")return entry;
+      const copied={...entry,id:groupMap.get(entry.id)??entry.id};
+      delete copied.cachedMembers;
+      delete copied.cachedLinks;
+      return copied;
+    })};
+  }
+  if(next.mountedOn){const mappedOn=idMap.get(next.mountedOn);if(mappedOn)next={...next,mountedOn:mappedOn};else{next={...next};delete next.mountedOn;}}
+  if(next.forkliftBackupFor){const mappedFor=idMap.get(next.forkliftBackupFor);if(mappedFor)next={...next,forkliftBackupFor:mappedFor};else{next={...next};delete next.forkliftBackupFor;}}
+  return next;
+};
 interface SceneState{
   inspected:string|null;inspect:(id:string|null)=>void;
   past:SceneSnapshot[];future:SceneSnapshot[];undo:()=>void;redo:()=>void;
@@ -121,6 +139,8 @@ interface SceneState{
   extendConveyor:(id:string,turn:ConveyorTurn)=>void;
   /** Adds a copy (new id/name, same pose/props/settings) and selects it; returns its id. */
   duplicate:(object:SceneEquipment,settings:EquipmentSettings)=>string|null;
+  /** One undo step: copies many objects (new ids/names, same relative poses), remaps links between them, and selects the copies. */
+  duplicateMany:(items:{object:SceneEquipment;settings:EquipmentSettings}[],links:SceneLink[],selectIds?:string[])=>string[]|null;
   /** Apply array-modifier settings (count/offsets/labels) as one undo step. */
   applyArray:(id:string,patch:ArrayGroupPatch)=>void;
   applyRackArray:(id:string,patch:ArrayGroupPatch)=>void;
@@ -135,7 +155,8 @@ interface SceneState{
   /** Shuttle AMR '팔레트 포함': mounts a new pallet on its deck (on) or removes the mounted one (off); one undo step. */
   setCarriedPallet:(amrId:string,on:boolean)=>void;
   edit:()=>void;complete:()=>void;clear:()=>void;example:()=>void;
-  loadTemplate: (template: SceneTemplate) => boolean;
+  /** lenient: 저장된 프로젝트처럼 배치 검증에 걸려도 장면을 올리고, 오류는 배치 오류 패널에 남긴다 (재생은 편집 상태에서 막힌다). */
+  loadTemplate: (template: SceneTemplate, options?: { lenient?: boolean }) => boolean;
   /** GLB props of the last loaded template (static decor, not part of undo history); cleared by clear(). */
   props: readonly TemplateProp[];
   /** Lighting preset of the last loaded template (null = default lights); cleared by clear(). */
@@ -249,9 +270,10 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       const id=`${kind}-${state.nextId}`,initial:SceneEquipment={...DEFAULT_LAYOUT[kind],...pose,id,kind,name:equipmentAssignedName(kind,{...placementDefaults(kind,state.pending===kind?state.pendingPreset:null),...(state.pending===kind?state.pendingPreset:null)},state.nextId)};
       if(kind==="floor")initial.floor=normalizeFloor(pose.floor)??{width:1,depth:1,wallHeight:0};
       const config=settingsFor(kind,{...placementDefaults(kind,state.pending===kind?state.pendingPreset:null),...(state.pending===kind?state.pendingPreset:null)});
-      // 입고/출고/박스 출하는 rail_in_out.glb 가변 길이 (기본 12 m, 1 m 단위).
-      if(kind==="conveyor"&&!initial.conveyorLength&&isRailInOutRole(config.conveyorRole)){
-        initial.conveyorLength=RAIL_IN_OUT_LENGTH;
+      // 입고/출고/박스 출하는 rail_in_out.glb 가변 길이 (기본 12 m). 받은 기본 컨베이어는 rail.glb 길이.
+      if(kind==="conveyor"&&!initial.conveyorLength){
+        if(isRailInOutRole(config.conveyorRole)) initial.conveyorLength=RAIL_IN_OUT_LENGTH;
+        else if(config.serverAsset) initial.conveyorLength=CONVEYOR_LAYOUT.length;
       }
       let object=kind==="conveyor"||kind==="scanner"?snapLine(initial,state.objects):kind==="door"?snapDoor(initial,config,state.objects):snapFloor(initial);
       // [pedestal] a robot added over robot_base / robot_arm_place sits on its top face (base: XZ centre).
@@ -268,15 +290,54 @@ export const useSceneStore=create<SceneState>((set,get)=>({
     });
   },
   duplicate:(source,config)=>{
+    const ids=get().duplicateMany([{object:source,settings:config}],[],[source.id]);
+    return ids?.[0]??null;
+  },
+  duplicateMany:(items,links,selectIds)=>{
     const state=get();
-    if(!state.editing)return null;
-    const id=`${source.kind}-${state.nextId}`;
-    const object:SceneEquipment={...source,...(source.floor?{floor:{...source.floor}}:{}),id,name:equipmentAssignedName(source.kind,state.settings[source.id],state.nextId)};
-    // A shuttle's mounted pallet is copied with it (on the copy's deck).
-    const riders=source.kind==="amr"?copyMounts(state.objects,state.settings,source.id,object,state.nextId+1):[];
-    const settings={...state.settings,[id]:clearArrayMembership(migrateSettings(source.kind,{...config}))};for(const r of riders)settings[r.object.id]=r.config;
-    set({...history(state),objects:[...state.objects,object,...riders.map(r=>r.object)],settings,selected:id,pending:null,pendingPreset:null,nextId:state.nextId+1+riders.length,errors:[]});
-    return id;
+    if(!state.editing||!items.length)return null;
+    const used=new Set(state.objects.map((object)=>object.id));
+    let nextId=state.nextId;
+    const alloc=(kind:string)=>{while(used.has(`${kind}-${nextId}`))nextId++;const id=`${kind}-${nextId++}`;used.add(id);return id;};
+    const idMap=new Map<string,string>(),seqMap=new Map<string,number>();
+    for(const item of items){
+      const seq=nextId;
+      idMap.set(item.object.id,alloc(item.object.kind));
+      seqMap.set(item.object.id,seq);
+    }
+    const groupMap=new Map<string,string>(),seenGroups=new Set<string>();
+    for(const item of items){
+      const gid=groupIdOf(item.settings)??item.settings.modifiers?.find((entry)=>entry.type==="array")?.id;
+      if(!gid||seenGroups.has(gid))continue;
+      seenGroups.add(gid);
+      const members=items.filter((other)=>groupIdOf(other.settings)===gid||other.settings.modifiers?.some((entry)=>entry.type==="array"&&entry.id===gid));
+      const owner=items.find((other)=>other.settings.modifiers?.some((entry)=>entry.type==="array"&&entry.id===gid));
+      if(!owner||members.length<2)continue;
+      const newOwnerId=idMap.get(owner.object.id);
+      if(newOwnerId)groupMap.set(gid,"mod-array-"+newOwnerId);
+    }
+    const objects=[...state.objects];
+    const settings={...state.settings};
+    const created:string[]=[];
+    for(const item of items){
+      const source=item.object,id=idMap.get(source.id)!,seq=seqMap.get(source.id)!;
+      objects.push({...source,...(source.floor?{floor:{...source.floor}}:{}),id,name:equipmentAssignedName(source.kind,item.settings,seq)});
+      settings[id]=remapCopiedSettings(source.kind,item.settings,idMap,groupMap);
+      created.push(id);
+    }
+    const selectSource=selectIds?.length?selectIds:items.map((item)=>item.object.id);
+    const selection=selectSource.flatMap((id)=>{const mapped=idMap.get(id);return mapped?[mapped]:[];});
+    let nextLinkId=state.nextLinkId;
+    const usedLink=new Set(state.links.map((link)=>link.id));
+    const allocLink=()=>{let id=`L-${String(nextLinkId).padStart(3,"0")}`;while(usedLink.has(id)){nextLinkId++;id=`L-${String(nextLinkId).padStart(3,"0")}`;}usedLink.add(id);nextLinkId++;return id;};
+    const added=links.flatMap((link)=>{
+      const from=idMap.get(link.from),to=idMap.get(link.to);
+      return from&&to?[{id:allocLink(),type:link.type,from,to}]:[];
+    });
+    const nextLinks=pruneInvalidLinks([...state.links,...added],{objects,settings});
+    const selected=selection[selection.length-1]??created[created.length-1]??null;
+    set({...history(state),objects,settings,links:nextLinks,selected,selection,pending:null,pendingPreset:null,nextId,nextLinkId,errors:[]});
+    return selection.length?selection:created;
   },
   applyArray:(id,patch)=>{
     const state=get();
@@ -402,7 +463,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   updateConveyorLength:(id,length)=>{
     const state=get(),object=state.objects.find(o=>o.id===id);
     if(!state.editing||object?.kind!=="conveyor")return;
-    const next=snapRailInOutLength(length);
+    const next=snapBeltLength(length,state.settings[id]?.conveyorRole);
     const applied=applyConveyorLengthChange(state.objects,state.settings,id,next);
     if(!applied)return;
     set({...history(state),objects:applied.objects,settings:applied.settings,errors:[]});
@@ -415,7 +476,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       if(base)set({objects:base.objects});
       return;
     }
-    const nextLength=snapRailInOutLength(length);
+    const nextLength=snapBeltLength(length,state.settings[id]?.conveyorRole);
     const next={...object,conveyorLength:nextLength,x:pose.x,z:pose.z};
     if(mode==="preview"){
       if(!spanDragBase)spanDragBase=state;
@@ -525,7 +586,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
   edit:()=>{if(get().editing)return;useSimulationStore.getState().reset();set({editing:true,errors:[],inspected:null});},
   complete:()=>{const state=get(),errors=validateScene(state.objects,state.settings,state.links);if(!errors.length)useSimulationStore.getState().reset();set({errors,editing:errors.length>0,pending:null,inspected:null});},
   clear:()=>{if(!get().editing)useSimulationStore.getState().reset();set({...history(get()),props:[],lighting:null,camera:null,demo:null,objects:[],settings:{},links:[],nextLinkId:1,autoConnect:useViewportSettingsStore.getState().autoConnect,selected:null,pending:null,editing:true,errors:[]});},
-  loadTemplate: (source) => {
+  loadTemplate: (source, options) => {
     const state = get();
     if (!state.editing) return false;
     // Placed docks other than 빈 팔레트 적치장 become stop points on their equipment (links retargeted).
@@ -535,7 +596,7 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       ...(entry.conveyorPath ? { conveyorPath: entry.conveyorPath } : {}),
       ...(() => {
         const role = migrateConveyorRole(entry.settings?.conveyorRole);
-        const length = entry.conveyorLength ?? (isRailInOutRole(role) ? RAIL_IN_OUT_LENGTH : undefined);
+        const length = entry.conveyorLength ?? (isRailInOutRole(role) ? RAIL_IN_OUT_LENGTH : entry.settings?.serverAsset ? CONVEYOR_LAYOUT.length : undefined);
         return length ? { conveyorLength: length } : {};
       })(),
       ...(entry.elevation ? { elevation: entry.elevation } : {}),
@@ -563,10 +624,10 @@ export const useSceneStore=create<SceneState>((set,get)=>({
       links.push({ id: `L-${String(links.length + 1).padStart(3, "0")}`, ...candidate });
     }
     const errors = validateScene(objects, configs, links);
-    if (errors.length) { set({ errors }); return false; }
+    if (errors.length && !options?.lenient) { set({ errors }); return false; }
     useLinkModeStore.getState().setSource(null);
     set({ ...history(state), props: template.props ?? [], lighting: template.lighting ?? null, camera: template.camera ?? null, demo: template.demo ?? null, objects, settings: configs, links, nextLinkId: links.length + 1, autoConnect: template.autoConnect ?? true, selected: null, inspected: null,
-      pending: null, errors: [], nextId: objects.length + 1 });
+      pending: null, errors, nextId: objects.length + 1 });
     return true;
   },
   addLink:(link)=>{

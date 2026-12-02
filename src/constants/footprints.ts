@@ -18,4 +18,6 @@ export const MODEL_FOOTPRINT = {
   /** RobotArm.glb base + turret swept radius. */
   robotRadius: ROBOT_MODEL.baseRadius,
   robot: [2 * ROBOT_MODEL.baseRadius, 2 * ROBOT_MODEL.baseRadius] as [number, number],
+  /** Dock pad (src/models/Dock/dockMaterials PlaneGeometry). */
+  dock: [1.3, 1.3] as [number, number],
 };

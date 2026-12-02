@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { selectedIds, useSceneStore } from "../stores/useSceneStore";
 import { useModalTransformStore, type ModalMode } from "../stores/useModalTransformStore";
+import { copySelected, duplicateSelected, pasteClipboard } from "@/stores/actions/clipboard";
 import { useLinkModeStore } from "../stores/useLinkModeStore";
 import { hasMod, isImeKey, isModShortcut, isShortcutUiBlocked, isTypingInField } from "@/lib/keyboard";
 
@@ -8,12 +9,6 @@ function begin(mode: ModalMode, id: string, created = false) {
   const object = useSceneStore.getState().objects.find((entry) => entry.id === id);
   if (!object) return;
   useModalTransformStore.getState().begin({ mode, id, origin: { x: object.x, z: object.z, yaw: object.yaw }, created });
-}
-
-function paste(source: ReturnType<typeof useModalTransformStore.getState>["clipboard"]) {
-  if (!source) return;
-  const id = useSceneStore.getState().duplicate(source.object, source.settings);
-  if (id) begin("move", id, true);
 }
 
 export default function useEditorShortcuts(enabled: boolean) {
@@ -40,13 +35,13 @@ export default function useEditorShortcuts(enabled: boolean) {
         state.redo();
       } else if (isModShortcut(event, "KeyC") && selected) {
         event.preventDefault();
-        modal.copy({ object: selected, settings: state.settings[selected.id] });
+        copySelected();
       } else if (isModShortcut(event, "KeyV") && modal.clipboard && !state.pending) {
         event.preventDefault();
-        paste(modal.clipboard);
+        pasteClipboard();
       } else if (isModShortcut(event, "KeyD") && selected && !state.pending) {
         event.preventDefault();
-        paste({ object: selected, settings: state.settings[selected.id] });
+        duplicateSelected();
       } else if (!mod && !event.altKey && (event.code === "KeyG" || event.code === "KeyR") && selected && !state.pending) {
         event.preventDefault();
         begin(event.code === "KeyG" ? "move" : "rotate", selected.id);

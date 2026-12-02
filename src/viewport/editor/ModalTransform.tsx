@@ -30,12 +30,12 @@ function captureMembers(session: { id: string; origin: EquipmentPose; created: b
     if (object) return { id, x: object.x, z: object.z, yaw: object.yaw };
     return fallback ? { id, x: fallback.x, z: fallback.z, yaw: fallback.yaw } : null;
   };
-  const members: MemberPose[] = session.created
-    ? [of(session.id, session.origin)!]
-    : selectedIds(state).flatMap((id) => {
-        const member = of(id);
-        return member ? [member] : [];
-      });
+  const ids = selectedIds(state);
+  const useIds = ids.includes(session.id) ? ids : [session.id];
+  const members: MemberPose[] = useIds.flatMap((id) => {
+    const member = of(id, id === session.id ? session.origin : undefined);
+    return member ? [member] : [];
+  });
   const list = members.length ? members : [of(session.id, session.origin)!];
   const grouped = list.length >= 2;
   const cx = grouped ? list.reduce((sum, pose) => sum + pose.x, 0) / list.length : session.origin.x;

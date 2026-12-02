@@ -3,6 +3,7 @@ import {
   closeCurrentAppWindow,
   isAppWindowMaximized,
   isMacAppWindow,
+  isWindowsAppWindow,
   minimizeAppWindow,
   onAppWindowMaximizeChange,
   toggleMaximizeAppWindow,
@@ -19,9 +20,9 @@ const buttonClass = cn(
   controlHeight,
 );
 
-/** 편집기 헤더 오른쪽 끝의 창 최소화·최대화·닫기. 웹과 맥(신호등)에서는 쓰지 않는다. */
+/** 편집기 헤더 오른쪽 끝의 창 최소화·최대화·닫기. 웹·맥(신호등)·윈도우(네이티브 캡션)에서는 쓰지 않는다. */
 export default function WindowControls() {
-  const visible = isElectron() && !isMacAppWindow();
+  const visible = isElectron() && !isMacAppWindow() && !isWindowsAppWindow();
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {

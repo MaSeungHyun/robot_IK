@@ -28,7 +28,7 @@ import { PalletDispatchController } from "@/domain/amr/PalletDispatchController"
 import { AMRTrafficController, type TrafficBody, type TrafficPlanner } from "@/domain/amr/AMRTrafficController";
 import { BATTERY_GUARD, RESERVATION_WATCHDOG, WAIT_FOR_GRAPH } from "@/constants/deadlock";
 import type { DispatchRoutes } from "@/domain/amr/PalletDispatchController";
-import { layoutPath, layoutClear, routeFailureReason } from "@/domain/amr/navigation/layoutNavigation";
+import { asNavigationObstacle, layoutPath, layoutClear, routeFailureReason } from "@/domain/amr/navigation/layoutNavigation";
 import { robotArmState, vehicleState } from "@/domain/state/equipmentState";
 import { deckFeedIntervalOf, doesGeneralJobs, selfUnloadOf, stackCapacityOf, takesEmptyPallets } from "@/constants/emptyPallet";
 import { CYCLE_CONFIG } from "@/constants/cycle";
@@ -530,13 +530,9 @@ export class FactorySimulator {
     // palletSource stacks: permanent floor obstacle (pallet footprint). Other docks still reopen when serviced.
     this.dockZones = objects.filter((o) => o.kind === "dock").map((o) => {
       const role = this.settings()[o.id]?.dockRole;
-      return {
-        kind: "dock" as const,
-        pose: o,
-        ...(role === "palletSource"
-          ? { permanent: true, radius: MODEL_FOOTPRINT.palletRadius }
-          : {}),
-      };
+      return asNavigationObstacle(o, this.settings()[o.id], role === "palletSource"
+        ? { permanent: true, radius: MODEL_FOOTPRINT.palletRadius }
+        : undefined);
     });
     this.dockCells = this.dockZones;
     this.dockInside.clear();
@@ -560,11 +556,11 @@ export class FactorySimulator {
     };
     this.rackObstacles = [
       ...this.wallObstacles,
-      ...this.robots.map((r) => ({ kind: r.object.kind, pose: r.object })),
-      ...this.belts.map((b) => ({ kind: b.object.kind, pose: b.object })),
-      ...this.outboundBelts.map((b) => ({ kind: b.kind, pose: b })),
-      ...this.pallets.filter((p) => !p.baseY).map((p) => ({ kind: p.object.kind, pose: p.object })),
-      ...this.racks.map((r) => ({ kind: r.kind, pose: r })),
+      ...this.robots.map((r) => this.navItem(r.object)),
+      ...this.belts.map((b) => this.navItem(b.object)),
+      ...this.outboundBelts.map((b) => this.navItem(b)),
+      ...this.pallets.filter((p) => !p.baseY).map((p) => this.navItem(p.object)),
+      ...this.racks.map((r) => this.navItem(r)),
     ];
     for (const robot of this.robots) {
       const fed = this.links.incoming(robot.object.id, "feed");
@@ -597,7 +593,7 @@ export class FactorySimulator {
       pallet.orderFrom(loaders.map((robot) => ({ x: robot.object.x, z: robot.object.z, reach: this.settings()[robot.object.id]?.reach ?? Infinity })));
     }
     this.scanners = objects.filter((o) => o.kind === "scanner");
-    this.rackObstacles.push(...this.scanners.map((s) => ({ kind: s.kind, pose: s })));
+    this.rackObstacles.push(...this.scanners.map((s) => this.navItem(s)));
     this.staticClears.clear();
     // Scan gate: only boxes without an inspection result are inspected (one result per box, never re-scanned).
     this.inspection.isInspected = (node) => node.userData.inspected === true || (this.cargo.box(node.userData.boxId)?.inspection ?? null) !== null;
@@ -1018,11 +1014,11 @@ export class FactorySimulator {
       const robot = [...this.robots].sort((a, b) => distance(a.object, near) - distance(b.object, near))[0];
       const obstacles: NavigationObstacle[] = [
         ...this.wallObstacles,
-        ...this.robots.filter((r) => r !== robot).map((r) => ({ kind: r.object.kind, pose: r.object })),
-        ...this.belts.filter((b) => b.object.id !== hold.belt.id).map((b) => ({ kind: b.object.kind, pose: b.object })),
-        ...this.pallets.filter((p) => !p.shipping).map((p) => ({ kind: p.object.kind, pose: p.object })),
-        ...this.racks.map((r) => ({ kind: r.kind, pose: r })),
-        ...this.outboundBelts.map((b) => ({ kind: b.kind, pose: b })),
+        ...this.robots.filter((r) => r !== robot).map((r) => this.navItem(r.object)),
+        ...this.belts.filter((b) => b.object.id !== hold.belt.id).map((b) => this.navItem(b.object)),
+        ...this.pallets.filter((p) => !p.shipping).map((p) => this.navItem(p.object)),
+        ...this.racks.map((r) => this.navItem(r)),
+        ...this.outboundBelts.map((b) => this.navItem(b)),
         ...this.blockingObstacles(),
       ];
       for (const agent of candidates) {
@@ -1149,11 +1145,11 @@ export class FactorySimulator {
     const receive = this.receivePoint(hold.belt);
     const obstacles: NavigationObstacle[] = [
       ...this.wallObstacles,
-      ...this.robots.map((r) => ({ kind: r.object.kind, pose: r.object })),
-      ...this.belts.filter((b) => b.object.id !== hold.belt.id).map((b) => ({ kind: b.object.kind, pose: b.object })),
-      ...this.pallets.filter((p) => !p.shipping).map((p) => ({ kind: p.object.kind, pose: p.object })),
-      ...this.racks.map((r) => ({ kind: r.kind, pose: r })),
-      ...this.outboundBelts.map((b) => ({ kind: b.kind, pose: b })),
+      ...this.robots.map((r) => this.navItem(r.object)),
+      ...this.belts.filter((b) => b.object.id !== hold.belt.id).map((b) => this.navItem(b.object)),
+      ...this.pallets.filter((p) => !p.shipping).map((p) => this.navItem(p.object)),
+      ...this.racks.map((r) => this.navItem(r)),
+      ...this.outboundBelts.map((b) => this.navItem(b)),
       ...this.blockingObstacles(),
     ];
     const fwd = { x: Math.sin(receive.yaw), z: Math.cos(receive.yaw) };
@@ -2684,15 +2680,15 @@ export class FactorySimulator {
       ...this.wallObstacles,
       ...this.robots
         .filter((r) => r !== robot)
-        .map((r) => ({ kind: r.object.kind, pose: r.object })),
+        .map((r) => this.navItem(r.object)),
       ...this.belts
         .filter((b) => b !== belt)
-        .map((b) => ({ kind: b.object.kind, pose: b.object })),
+        .map((b) => this.navItem(b.object)),
       ...this.pallets
         .filter((p) => p !== pallet && !p.shipping)
-        .map((p) => ({ kind: p.object.kind, pose: p.object })),
-      ...this.racks.map((r) => ({ kind: r.kind, pose: r })),
-      ...this.outboundBelts.map((b) => ({ kind: b.kind, pose: b })),
+        .map((p) => this.navItem(p.object)),
+      ...this.racks.map((r) => this.navItem(r)),
+      ...this.outboundBelts.map((b) => this.navItem(b)),
       ...this.blockingObstacles(),
     ];
     const approach = layoutPath(layout, layout.amr, layout.pallet, false, obstacles);
@@ -3238,10 +3234,14 @@ export class FactorySimulator {
     this.render(pallet.group);
     this.startPalletRecord(pallet);
   }
+  /** Scene equipment with the real footprint (racks, cranes, vehicles, …). */
+  private navItem(object: SceneEquipment, extra?: Partial<NavigationObstacle>): NavigationObstacle {
+    return asNavigationObstacle(object, this.settings()[object.id], extra);
+  }
   /** Scanners and closed doors. AMR routes used to treat both as empty floor. */
   private blockingObstacles(): NavigationObstacle[] {
     return [
-      ...this.scanners.map((s) => ({ kind: s.kind, pose: s })),
+      ...this.scanners.map((s) => this.navItem(s)),
       ...this.doorObstacles(),
       ...this.dockCells,
     ];

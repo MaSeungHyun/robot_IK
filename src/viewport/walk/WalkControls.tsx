@@ -31,12 +31,13 @@ export default function WalkControls() {
   const active = useWalkModeStore((state) => state.active);
   const editing = useSceneStore((state) => state.editing);
   const objects = useSceneStore((state) => state.objects);
+  const settings = useSceneStore((state) => state.settings);
   const camera = useThree((state) => state.camera);
   const gl = useThree((state) => state.gl);
   const get = useThree((state) => state.get);
   const obstacles = useMemo(
-    () => walkObstacles(objects, (id) => useSceneStore.getState().settings[id]?.doorWidth),
-    [objects],
+    () => walkObstacles(objects, (id) => settings[id]?.doorWidth, settings),
+    [objects, settings],
   );
   const state = useRef({
     keys: new Set<string>(),

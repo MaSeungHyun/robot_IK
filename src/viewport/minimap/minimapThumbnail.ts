@@ -21,9 +21,10 @@ export async function renderMinimapThumbnail(): Promise<Uint8Array | null> {
 
   context.fillStyle = background;
   context.fillRect(0, 0, width, height);
-  drawLayout(context, objects, computeView(objects, width, height, padding), {
+  drawLayout(context, objects, computeView(objects, width, height, padding, settings), {
     colors: minimapColors(),
     doorWidthOf: (id) => settings[id]?.doorWidth ?? 4,
+    settings,
   });
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, quality));

@@ -3,6 +3,7 @@ import { useProgress } from "@react-three/drei";
 import { useModelsSettled } from "@/stores/useModelStore";
 import { useThumbnailStore } from "@/stores/useThumbnailStore";
 import { useWarmupStore } from "@/stores/useWarmupStore";
+import { ASSET_PREPARE_WATCHDOG_MS, useAssetPrepareStore } from "@/stores/useAssetPrepareStore";
 import logo from "@/assets/images/logo_grapicar.png";
 import { reportSplashProgress, revealAppWindow } from "@/lib/appWindow";
 import { isElectron } from "@/lib/isElectron";
@@ -72,7 +73,12 @@ export default function StartupOverlay() {
   const phase = useWarmupStore((state) => state.phase);
   const warmed = useWarmupStore((state) => state.ready);
   const baked = useThumbnailStore((state) => state.baked);
-  const done = warmed && baked;
+  // 프로젝트의 서버 에셋을 확인·다운로드하는 동안(편집기 창 시작)은 완료로 넘기지 않고 그 진행을 문구로 보여 준다
+  const preparing = useAssetPrepareStore((state) => state.preparing);
+  const prepareLabel = useAssetPrepareStore((state) => state.label);
+  const prepareDetail = useAssetPrepareStore((state) => state.detail);
+  const preparePercent = useAssetPrepareStore((state) => state.percent);
+  const done = warmed && baked && !preparing;
   const stage: Stage = warmed
     ? "thumbnails"
     : phase !== "idle"
@@ -87,13 +93,16 @@ export default function StartupOverlay() {
   // After loading completes: fill the bar to 100%, hold it visibly, fade out, then unmount.
   const [closing, setClosing] = useState(false);
 
-  const { label, task: stageTask } = done
+  const { label: stageLabel, task: stageTask } = done
     ? { label: "Complete", task: "Ready" }
     : STAGES[stage];
+  const label = preparing && prepareLabel ? prepareLabel : stageLabel;
   // While downloading, show the file actually being fetched.
   const file = item ? decodeURIComponent(item.split("?")[0].split("/").pop() ?? "") : "";
   const task =
-    !done && stage === "download" && file
+    preparing && prepareLabel
+      ? prepareDetail || "프로젝트 에셋"
+      : !done && stage === "download" && file
       ? total > 0
         ? `IMPORTING ${file} (${loaded}/${total})`
         : `IMPORTING ${file}`
@@ -114,6 +123,13 @@ export default function StartupOverlay() {
     return () => window.clearTimeout(timer);
   }, [done]);
 
+  // 에셋 준비가 끝나지 않아도 스플래시를 무한정 붙잡지 않는다
+  useEffect(() => {
+    if (!preparing) return;
+    const timer = window.setTimeout(() => useAssetPrepareStore.getState().finish(), ASSET_PREPARE_WATCHDOG_MS);
+    return () => window.clearTimeout(timer);
+  }, [preparing]);
+
   useEffect(() => {
     if (done) return;
     const enteredAt = performance.now();
@@ -125,10 +141,12 @@ export default function StartupOverlay() {
           ? useProgress.getState().progress / 100
           : 0.9 * (1 - Math.exp(-(performance.now() - enteredAt) / 3000));
       const target = from + (to - from) * Math.min(1, Math.max(0, part));
-      setShown((value) => Math.max(value, target));
+      // 에셋 준비 중에는 바를 처음 8%까지 준비 진행률로 채운다
+      const prepareTarget = preparing ? (8 * preparePercent) / 100 : target;
+      setShown((value) => Math.max(value, preparing ? prepareTarget : target));
     }, 100);
     return () => clearInterval(id);
-  }, [done, stage]);
+  }, [done, stage, preparing, preparePercent]);
 
   const percent = done ? 100 : Math.min(99, Math.floor(shown));
 

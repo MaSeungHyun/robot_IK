@@ -170,7 +170,7 @@
   -webkit-app-region: no-drag;
 }
 
-/* 편집기 헤더가 타이틀바를 겸한다. 네이티브 오버레이 자리(오른쪽 큰 패딩)는 두지 않고, 창 버튼을 헤더 안에 배치한다.
+/* 편집기 헤더가 타이틀바를 겸한다.
    배경은 Tailwind bg-bg-primary 를 쓰고, --titlebar-bg 로 덮지 않는다. */
 .electron-editor-header {
   box-sizing: border-box;
@@ -178,6 +178,17 @@
   height: var(--editor-header-height);
   overflow: visible;
   -webkit-app-region: drag;
+}
+
+/* Windows: 네이티브 캡션 버튼(titleBarOverlay) 자리를 오른쪽에 비운다. env 가 없으면 138px fallback */
+.electron-editor-header.electron-window-header-win {
+  padding-right: calc(
+    var(--titlebar-control-gap) +
+    max(
+      var(--titlebar-controls-fallback),
+      100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)
+    )
+  );
 }
 
 html, body, #root {
